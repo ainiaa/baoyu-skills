@@ -36,6 +36,7 @@ interface ArticleOptions {
   cdpPort?: number;
   original?: boolean;
   contentSource?: string;
+  collection?: string | null;
 }
 
 async function sendQrToTelegram(session: ChromeSession): Promise<void> {
@@ -1074,7 +1075,7 @@ export async function postArticle(options: ArticleOptions): Promise<void> {
     console.log('[wechat] Saving as draft...');
     await evaluate(session, `document.querySelector('#js_submit button').click()`);
     const appmsgid = await waitForDraftSaved(session);
-    await verifySavedDeclarations(session, declarations);
+    await verifySavedDeclarations(session, { ...declarations, author: effectiveAuthor });
     console.log(`[wechat] Draft saved successfully! appmsgid: ${appmsgid}`);
 
     console.log('[wechat] Done. Browser window left open.');
@@ -1110,6 +1111,8 @@ Options:
   --original         Declare text originality (browser article mode)
   --no-original      Do not declare originality (overrides account default)
   --content-source <text>  Creation-source label, e.g. "内容由AI生成"; "none" clears it
+  --collection <name>  Select one existing collection by exact name
+  --no-collection     Clear the collection (overrides account default)
 
 Examples:
   npx -y bun wechat-article.ts --markdown article.md
@@ -1147,6 +1150,7 @@ async function main(): Promise<void> {
   let accountAlias: string | undefined;
   let original: boolean | undefined;
   let contentSource: string | undefined;
+  let collection: string | null | undefined;
 
   for (let i = 0; i < args.length; i++) {
     const arg = args[i]!;
@@ -1173,6 +1177,11 @@ async function main(): Promise<void> {
     else if (arg === '--content-source') {
       if (!args[i + 1] || args[i + 1]!.startsWith('--')) throw new Error('--content-source requires a value');
       contentSource = args[++i];
+    } else if (arg === '--collection') {
+      if (!args[i + 1] || args[i + 1]!.startsWith('--')) throw new Error('--collection requires a value');
+      collection = args[++i];
+    } else if (arg === '--no-collection') {
+      collection = null;
     }
   }
 
@@ -1180,11 +1189,10 @@ async function main(): Promise<void> {
   const resolved = resolveAccount(extConfig, accountAlias);
   if (resolved.name) console.log(`[wechat] Account: ${resolved.name} (${resolved.alias})`);
 
-  if (!author && resolved.default_author) author = resolved.default_author;
-
   profileDir = resolveBrowserProfile(resolved, profileDir);
   const frontmatter = markdownFile ? parseFrontmatter(fs.readFileSync(markdownFile, 'utf8')).frontmatter : {};
-  const declarations = resolveDeclarations({ original, contentSource }, frontmatter, resolved);
+  if (!author) author = frontmatter.author || (htmlFile ? parseHtmlMeta(htmlFile).author : '') || resolved.default_author;
+  const declarations = resolveDeclarations({ original, contentSource, collection }, frontmatter, resolved);
 
   if (!markdownFile && !htmlFile && !title) { console.error('Error: --title is required (or use --markdown/--html)'); process.exit(1); }
   if (!markdownFile && !htmlFile && !content) { console.error('Error: --content, --html, or --markdown is required'); process.exit(1); }

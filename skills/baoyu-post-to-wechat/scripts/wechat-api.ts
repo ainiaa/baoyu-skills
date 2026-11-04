@@ -543,6 +543,7 @@ interface CliArgs {
   sourceUrl?: string;
   original?: boolean;
   contentSource?: string;
+  collection?: string | null;
   theme: string;
   color?: string;
   cover?: string;
@@ -597,6 +598,11 @@ function parseArgs(argv: string[]): CliArgs {
     } else if (arg === '--content-source') {
       if (!argv[i + 1] || argv[i + 1]!.startsWith('--')) throw new Error('--content-source requires a value');
       args.contentSource = argv[++i];
+    } else if (arg === '--collection') {
+      if (!argv[i + 1] || argv[i + 1]!.startsWith('--')) throw new Error('--collection requires a value');
+      args.collection = argv[++i];
+    } else if (arg === '--no-collection') {
+      args.collection = null;
     } else if (arg === "--theme" && argv[i + 1]) {
       args.theme = argv[++i]!;
     } else if (arg === "--color" && argv[i + 1]) {

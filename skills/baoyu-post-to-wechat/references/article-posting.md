@@ -22,6 +22,7 @@ ${BUN_X} ./scripts/wechat-article.ts --markdown article.md --theme grace --autho
 | `--cdp-port <port>` | Reuse this local debugging port; fail without launching another browser if unavailable |
 | `--original` / `--no-original` | Explicit text-originality declaration; overrides frontmatter and defaults |
 | `--content-source <text>` | Creation-source label, e.g. `内容由AI生成`; `none` means `无需声明` |
+| `--collection <name>` / `--no-collection` | Choose one existing collection by exact name, or clear the selection |
 
 Frontmatter `title` / `author` are read; otherwise the first `#` heading becomes the title.
 
@@ -31,7 +32,13 @@ Frontmatter can contain `original: true` (or `false`) and `content_source: 内�
 
 Supported creation-source labels are `内容由AI生成`, `素材来源官方媒体/网络新闻`, `内容剧情演绎仅供娱乐`, `个人观点仅供参考`, `健康医疗分享仅供参考`, `投资观点仅供参考`, and `无需声明`. Chinese/English commas and whitespace are normalized for label matching. Availability remains account-dependent; an unavailable choice is an error. `content_source_url` is the separate “阅读原文” URL.
 
-The original dialog may show a read-only author or an editable author. If its editable author is blank, pass `--author` or configure `default_author`; the script does not invent an author. Original declaration here means text originality and does not automatically enable rewards or change reprint permissions.
+The original dialog may show a read-only author or an editable author. Use `--author`, the article's author metadata, or `default_author`; an explicitly requested original author replaces a different editable value, even if originality is already enabled. A read-only author must match. The author is rechecked after reload by opening and cancelling that dialog. If an editable author is blank and none was provided, the script stops instead of inventing one. The original-use agreement is accepted when declaring originality. Original declaration here means text originality and does not automatically enable rewards or change whitelist/reprint permissions.
+
+## Collections
+
+Use frontmatter `collection: AI相关`, `--collection "AI相关"`, or `default_collection: AI相关` in account/global `EXTEND.md`. CLI overrides frontmatter, then account/global defaults. Use `--no-collection` or `collection: none` to clear a default; an account's `default_collection: none` also overrides a global name. An omitted collection preserves the editor selection.
+
+The script opens only the collection row, waits for dropdown options, chooses one exact existing name, confirms, and verifies the saved selection after reload. A missing/duplicate name is an error. It does not create collections. Screenshot-aligned defaults for Jeff.Liu are configured outside the repository: text originality, author `Jeff.Liu`, collection `AI相关`, creation source `内容由AI生成`.
 
 After saving, the script waits for a new document loader and verifies declarations after reload. Interrupted uploads are not automatically recreated. Check the existing editor/draft first to avoid duplicate drafts. Account-specific layout changes may require selector updates; verification failure must not be reported as success.
 

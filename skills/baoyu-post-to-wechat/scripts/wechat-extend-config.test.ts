@@ -32,6 +32,16 @@ test('invalid declaration defaults are rejected', async (t) => {
   assert.throws(() => loadWechatExtendConfig(), /content.source/i);
 });
 
+test('collection defaults load and an account can explicitly clear its global default', async (t) => {
+  const root = await makeTempDir('wechat-collection-config-');
+  t.after(() => fs.rm(root, { recursive: true, force: true }));
+  useCwd(t, root);
+  await writeExtendFile(root, 'default_collection: AI相关\naccounts:\n  - name: Work\n    alias: work\n    default_collection: none\n');
+  const config = loadWechatExtendConfig();
+  assert.equal(config.default_collection, 'AI相关');
+  assert.equal(resolveAccount(config, 'work').default_collection, null);
+});
+
 function useCwd(t: TestContext, cwd: string): void {
   const previous = process.cwd();
   process.chdir(cwd);

@@ -1,7 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import os from "node:os";
-import { parseOriginal, parseContentSource } from './wechat-declarations.ts';
+import { parseOriginal, parseContentSource, parseCollection } from './wechat-declarations.ts';
 
 export type StrictHostKeyChecking = "yes" | "no" | "accept-new";
 
@@ -13,6 +13,7 @@ export interface WechatAccount {
   default_author?: string;
   default_original?: boolean;
   default_content_source?: string;
+  default_collection?: string | null;
   need_open_comment?: number;
   only_fans_can_comment?: number;
   app_id?: string;
@@ -35,6 +36,7 @@ export interface WechatExtendConfig {
   default_author?: string;
   default_original?: boolean;
   default_content_source?: string;
+  default_collection?: string | null;
   need_open_comment?: number;
   only_fans_can_comment?: number;
   chrome_profile_path?: string;
@@ -56,6 +58,7 @@ export interface ResolvedAccount {
   default_author?: string;
   default_original?: boolean;
   default_content_source?: string;
+  default_collection?: string | null;
   need_open_comment: number;
   only_fans_can_comment: number;
   app_id?: string;
@@ -166,6 +169,7 @@ function parseWechatExtend(content: string): WechatExtendConfig {
       case "default_author": config.default_author = val; break;
       case "default_original": config.default_original = parseOriginal(val); break;
       case "default_content_source": config.default_content_source = parseContentSource(val); break;
+      case "default_collection": config.default_collection = parseCollection(val); break;
       case "need_open_comment": config.need_open_comment = toBool01(val); break;
       case "only_fans_can_comment": config.only_fans_can_comment = toBool01(val); break;
       case "chrome_profile_path": config.chrome_profile_path = val; break;
@@ -191,6 +195,7 @@ function parseWechatExtend(content: string): WechatExtendConfig {
       default_author: a.default_author || undefined,
       default_original: parseOriginal(a.default_original),
       default_content_source: parseContentSource(a.default_content_source),
+      default_collection: parseCollection(a.default_collection),
       need_open_comment: a.need_open_comment ? toBool01(a.need_open_comment) : undefined,
       only_fans_can_comment: a.only_fans_can_comment ? toBool01(a.only_fans_can_comment) : undefined,
       app_id: a.app_id || undefined,
@@ -251,6 +256,7 @@ export function resolveAccount(config: WechatExtendConfig, alias?: string): Reso
     default_author: acct?.default_author ?? config.default_author,
     default_original: acct?.default_original ?? config.default_original,
     default_content_source: acct?.default_content_source ?? config.default_content_source,
+    default_collection: acct?.default_collection !== undefined ? acct.default_collection : config.default_collection,
     need_open_comment: acct?.need_open_comment ?? config.need_open_comment ?? 1,
     only_fans_can_comment: acct?.only_fans_can_comment ?? config.only_fans_can_comment ?? 0,
     app_id: acct?.app_id,

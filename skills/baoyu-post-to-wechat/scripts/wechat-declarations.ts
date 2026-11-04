@@ -4,6 +4,7 @@ export interface DeclarationOptions {
   original?: boolean;
   contentSource?: string;
   author?: string;
+  collection?: string | null;
 }
 
 const sources = ['无需声明', '内容由AI生成', '素材来源官方媒体/网络新闻', '内容剧情演绎仅供娱乐', '个人观点仅供参考', '健康医疗分享仅供参考', '投资观点仅供参考'];
@@ -24,20 +25,29 @@ export function parseContentSource(value: unknown): string | undefined {
   return source;
 }
 
+export function parseCollection(value: unknown): string | null | undefined {
+  if (value === undefined) return undefined;
+  if (value === null || value === 'none') return null;
+  if (typeof value !== 'string' || !value.trim()) throw new Error('Invalid collection: expected an exact collection name or none.');
+  return value.trim();
+}
+
 export function resolveDeclarations(
   options: DeclarationOptions = {},
   frontmatter: Record<string, unknown> = {},
-  defaults: { default_original?: boolean; default_content_source?: string } = {},
+  defaults: { default_original?: boolean; default_content_source?: string; default_collection?: string | null } = {},
 ): DeclarationOptions {
+  const collection = parseCollection(options.collection !== undefined ? options.collection : frontmatter.collection !== undefined ? frontmatter.collection : defaults.default_collection);
   return {
     original: parseOriginal(options.original ?? frontmatter.original ?? defaults.default_original),
     contentSource: parseContentSource(options.contentSource ?? frontmatter.content_source ?? defaults.default_content_source),
+    ...(collection !== undefined ? { collection } : {}),
   };
 }
 
 export function assertApiDeclarationsSupported(options: DeclarationOptions): void {
-  if (options.original === true || (options.contentSource && options.contentSource !== '无需声明')) {
-    throw new Error('Original and content-source declarations require browser article mode (wechat-article.ts). No API draft was created.');
+  if (options.original === true || (options.contentSource && options.contentSource !== '无需声明') || options.collection) {
+    throw new Error('Original, content-source and collection settings require browser article mode (wechat-article.ts). No API draft was created.');
   }
 }
 
@@ -70,6 +80,19 @@ const dom = String.raw`
   const originalDialog = Array.from(document.querySelectorAll('#js_original_edit_box, .original_dialog'))
     .map(el => el.closest('.weui-desktop-dialog') || el).find(visible);
   const sourceDialog = Array.from(document.querySelectorAll('.claim-source-dialog')).find(visible);
+  const text = el => Array.from(el.childNodes).map(n => n.nodeType === 3 ? n.textContent : n.nodeType === 1 && visible(n) && !n.matches('i, svg, input, button') ? text(n) : '').join('').trim();
+  const collectionLabel = document.querySelector('#js_article_tags_area .js_article_tags_label');
+  const collectionText = visible(collectionLabel) ? text(collectionLabel) : undefined;
+  const collection = collectionText === undefined ? undefined : !collectionText || collectionText === '未添加' ? null : collectionText;
+  const collectionInput = Array.from(document.querySelectorAll('input[placeholder="请选择合集"]')).find(visible);
+  const collectionDialog = collectionInput?.closest('.weui-desktop-dialog');
+  const originalAuthor = () => {
+    if (!originalDialog) return undefined;
+    const input = Array.from(originalDialog.querySelectorAll('input.js_author')).find(visible);
+    if (input) return input.value.trim();
+    const label = Array.from(originalDialog.querySelectorAll('label, .weui-desktop-form__label, .frm_label')).filter(visible).find(el => el.textContent.trim() === '作者');
+    return label?.parentElement ? text(label.parentElement).replace(/^作者\s*/, '').trim() : undefined;
+  };
   const confirm = (dialog, texts) => {
     if (!visible(dialog)) throw new Error('Declaration dialog is not visible');
     const button = unique(Array.from(dialog.querySelectorAll('button')).filter(b => texts.includes(b.textContent.trim())), 'Declaration confirmation');
@@ -82,18 +105,23 @@ async function run<T>(session: ChromeSession, action: string, options: Declarati
     expression: `(() => { ${dom}
       const options = ${JSON.stringify(options)};
       switch (${JSON.stringify(action)}) {
-        case 'read': return { original, contentSource: source, ready: document.readyState === 'complete', originalDialogOpen: !!originalDialog, sourceDialogOpen: !!sourceDialog };
+        case 'read': return { original, contentSource: source, collection, ready: document.readyState === 'complete', originalDialogOpen: !!originalDialog, sourceDialogOpen: !!sourceDialog, collectionDialogOpen: !!collectionDialog };
         case 'open-original':
           click(unique(originalRoot?.querySelectorAll('.js_edit_ori') || [], 'Original declaration'));
           return;
         case 'prepare-original': {
           if (!visible(originalDialog)) throw new Error('Original declaration dialog is not visible');
           const author = Array.from(originalDialog.querySelectorAll('input.js_author')).find(visible);
-          if (author && !author.value.trim() && options.original) {
-            if (!options.author) throw new Error('Original author is required; pass --author or configure default_author');
-            author.value = options.author;
-            author.dispatchEvent(new Event('input', { bubbles: true }));
-            author.dispatchEvent(new Event('change', { bubbles: true }));
+          if (author && options.original) {
+            if (!options.author && !author.value.trim()) throw new Error('Original author is required; pass --author or configure default_author');
+            if (options.author && author.value !== options.author) {
+              if (author.disabled || author.readOnly) throw new Error('Original author is read-only and differs from the requested author');
+              author.value = options.author;
+              author.dispatchEvent(new Event('input', { bubbles: true }));
+              author.dispatchEvent(new Event('change', { bubbles: true }));
+            }
+          } else if (options.original && options.author && originalAuthor() !== options.author) {
+            throw new Error('Original author is read-only or unavailable and differs from the requested author');
           }
           const radios = Array.from(originalDialog.querySelectorAll('input.js_original_type_radio, input[type=radio][value="-1"]'));
           if (radios.length) {
@@ -103,11 +131,17 @@ async function run<T>(session: ChromeSession, action: string, options: Declarati
           } else if (!options.original) {
             throw new Error('Non-original choice is unavailable in the original dialog');
           }
-          const agreement = originalDialog.querySelector('#js_copyright_agree');
-          if (agreement && !agreement.checked) click(unique([agreement.closest('label') || agreement], 'Original agreement'));
+          const agreementLabel = Array.from(originalDialog.querySelectorAll('label')).filter(visible).find(l => l.textContent.includes('原创声明及相关功能使用协议'));
+          const agreement = originalDialog.querySelector('#js_copyright_agree') || agreementLabel?.querySelector('input[type=checkbox]');
+          if (options.original && agreement && !agreement.checked) {
+            if (agreement.disabled) throw new Error('Original agreement is disabled');
+            click(unique([agreement.closest('label') || agreementLabel || agreement], 'Original agreement'));
+          }
           return;
         }
         case 'confirm-original': confirm(originalDialog, ['确定', '声明原创']); return;
+        case 'read-original-author': return originalAuthor();
+        case 'cancel-original': confirm(originalDialog, ['取消']); return;
         case 'open-source': click(unique(sourceRoot?.querySelectorAll('.js_claim_source_desc') || [], 'Content source')); return;
         case 'choose-source': {
           if (!sourceDialog) throw new Error('Content source dialog is not visible');
@@ -119,6 +153,21 @@ async function run<T>(session: ChromeSession, action: string, options: Declarati
           return;
         }
         case 'confirm-source': confirm(sourceDialog, ['确认', '确定']); return;
+        case 'open-collection': click(unique(document.querySelectorAll('#js_article_tags_area .js_article_tags_label'), 'Collection entry')); return;
+        case 'expand-collection': click(unique([collectionInput].filter(Boolean), 'Collection dropdown')); return;
+        case 'collection-option-count': return collectionDialog ? Array.from(collectionDialog.querySelectorAll('li.select-opt-li')).filter(el => visible(el) && text(el) === options.collection).length : 0;
+        case 'choose-collection': {
+          if (!collectionDialog) throw new Error('Collection dialog is not visible');
+          const choices = Array.from(collectionDialog.querySelectorAll('li.select-opt-li')).filter(el => text(el) === options.collection);
+          click(unique(choices, 'Collection option'));
+          return;
+        }
+        case 'clear-collection': {
+          if (!collectionDialog) throw new Error('Collection dialog is not visible');
+          click(unique(Array.from(collectionDialog.querySelectorAll('a,button')).filter(el => el.textContent.trim() === '清空'), 'Clear collection'));
+          return;
+        }
+        case 'confirm-collection': confirm(collectionDialog, ['确认', '确定']); return;
       }
     })()`,
     returnByValue: true,
@@ -129,20 +178,33 @@ async function run<T>(session: ChromeSession, action: string, options: Declarati
 }
 
 const wait = (ms: number) => new Promise<void>(resolve => setTimeout(resolve, ms));
-type State = { original: boolean | null; contentSource: string | null | undefined; ready?: boolean; originalDialogOpen?: boolean; sourceDialogOpen?: boolean };
+type State = { original: boolean | null; contentSource: string | null | undefined; collection?: string | null; ready?: boolean; originalDialogOpen?: boolean; sourceDialogOpen?: boolean; collectionDialogOpen?: boolean };
 
 function matches(state: State, options: DeclarationOptions): boolean {
   return (options.original === undefined || (!state.originalDialogOpen && state.original === options.original))
     && (options.contentSource === undefined || (!state.sourceDialogOpen && (state.contentSource === normalize(options.contentSource)
-      || (options.contentSource === '无需声明' && state.contentSource === null))));
+      || (options.contentSource === '无需声明' && state.contentSource === null))))
+    && (options.collection === undefined || (!state.collectionDialogOpen && state.collection === options.collection));
 }
 
 export async function verifyDeclarations(session: ChromeSession, options: DeclarationOptions, sleep = wait): Promise<void> {
-  if (options.original === undefined && options.contentSource === undefined) return;
+  if (options.original === undefined && options.contentSource === undefined && options.collection === undefined) return;
   for (let attempt = 0; attempt < 20; attempt++) {
     try {
       const state = await run<State>(session, 'read', options);
-      if (state.ready && matches(state, options)) return;
+      if (state.ready && matches(state, options)) {
+        if (options.original && options.author) {
+          await run(session, 'open-original', options);
+          await waitForDialog(session, 'originalDialogOpen', options, sleep);
+          try {
+            const author = await run<string | undefined>(session, 'read-original-author', options);
+            if (author !== options.author) throw new Error('Draft verification failed: original author does not match the requested author.');
+          } finally {
+            await run(session, 'cancel-original', options);
+          }
+        }
+        return;
+      }
     } catch (error) {
       if (!/Execution context was destroyed|Cannot find context|Inspected target navigated/i.test(String(error))) throw error;
     }
@@ -152,7 +214,7 @@ export async function verifyDeclarations(session: ChromeSession, options: Declar
 }
 
 export async function verifySavedDeclarations(session: ChromeSession, options: DeclarationOptions, sleep = wait): Promise<void> {
-  if (options.original === undefined && options.contentSource === undefined) return;
+  if (options.original === undefined && options.contentSource === undefined && options.collection === undefined) return;
   const before = await session.cdp.send<{ frameTree: { frame: { loaderId: string } } }>('Page.getFrameTree', {}, { sessionId: session.sessionId });
   const loaderId = before.frameTree.frame.loaderId;
   if (!loaderId) throw new Error('Cannot identify the saved draft document for reload verification.');
@@ -168,7 +230,7 @@ export async function verifySavedDeclarations(session: ChromeSession, options: D
   throw new Error('Saved draft reload verification timed out; the old document was not accepted as proof.');
 }
 
-async function waitForDialog(session: ChromeSession, key: 'originalDialogOpen' | 'sourceDialogOpen', options: DeclarationOptions, sleep: typeof wait): Promise<void> {
+async function waitForDialog(session: ChromeSession, key: 'originalDialogOpen' | 'sourceDialogOpen' | 'collectionDialogOpen', options: DeclarationOptions, sleep: typeof wait): Promise<void> {
   for (let attempt = 0; attempt < 20; attempt++) {
     if ((await run<State>(session, 'read', options))[key]) return;
     await sleep(250);
@@ -188,19 +250,41 @@ async function confirmDeclaration(session: ChromeSession, action: string, option
 }
 
 export async function applyDeclarations(session: ChromeSession, options: DeclarationOptions, sleep = wait): Promise<void> {
-  if (options.original === undefined && options.contentSource === undefined) return;
+  if (options.original === undefined && options.contentSource === undefined && options.collection === undefined) return;
   const state = await run<State>(session, 'read', options);
-  if (options.original !== undefined && state.original !== options.original) {
+  if (options.original !== undefined && (state.original !== options.original || (options.original && options.author))) {
     await run(session, 'open-original', options);
     await waitForDialog(session, 'originalDialogOpen', options, sleep);
-    await run(session, 'prepare-original', options);
-    await confirmDeclaration(session, 'confirm-original', options, sleep);
+    const author = options.author ? await run<string | undefined>(session, 'read-original-author', options) : undefined;
+    if (state.original === options.original && (!options.author || author === options.author)) {
+      await run(session, 'cancel-original', options);
+    } else {
+      await run(session, 'prepare-original', options);
+      await confirmDeclaration(session, 'confirm-original', options, sleep);
+    }
   }
-  if (options.contentSource !== undefined && !matches({ original: options.original ?? null, contentSource: state.contentSource }, options)) {
+  if (options.contentSource !== undefined && !matches(state, { contentSource: options.contentSource })) {
     await run(session, 'open-source', options);
     await waitForDialog(session, 'sourceDialogOpen', options, sleep);
     await run(session, 'choose-source', options);
     await confirmDeclaration(session, 'confirm-source', options, sleep);
+  }
+  if (options.collection !== undefined && !matches(state, { collection: options.collection })) {
+    await run(session, 'open-collection', options);
+    await waitForDialog(session, 'collectionDialogOpen', options, sleep);
+    if (options.collection === null) await run(session, 'clear-collection', options);
+    else {
+      await run(session, 'expand-collection', options);
+      for (let attempt = 0; attempt < 20; attempt++) {
+        const count = await run<number>(session, 'collection-option-count', options);
+        if (count > 1) throw new Error('Collection name is ambiguous; no option was selected.');
+        if (count === 1) break;
+        if (attempt === 19) throw new Error('Collection option did not load or is unavailable.');
+        await sleep(250);
+      }
+      await run(session, 'choose-collection', options);
+    }
+    await confirmDeclaration(session, 'confirm-collection', options, sleep);
   }
   await verifyDeclarations(session, options, sleep);
 }

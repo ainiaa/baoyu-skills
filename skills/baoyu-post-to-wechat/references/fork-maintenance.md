@@ -5,7 +5,7 @@
 Repository: https://github.com/ainiaa/baoyu-skills, branch `jeff/wechat-reliability`.
 Upstream: https://github.com/JimLiu/baoyu-skills.
 
-Local additions are limited to browser connection recovery/profile selection, browser article originality and creation-source declarations, their tests and documentation. No new runtime dependency is introduced.
+Local additions are limited to browser connection recovery/profile selection, browser article originality/author, creation-source declarations and existing-collection selection, their tests and documentation. No new runtime dependency is introduced.
 
 ## Updates
 
@@ -25,7 +25,7 @@ Install already-declared dependencies on a fresh checkout with `npm ci --ignore-
 
 ## Settings and Recovery
 
-User settings remain in `~/.baoyu-skills/baoyu-post-to-wechat/EXTEND.md` (or the existing project/XDG override). For browser articles, `default_original: true` and `default_content_source: 内容由AI生成` request the two declarations. Use `default_publish_method: browser`; API mode cannot apply those declarations. Each request can override them with `--no-original` and `--content-source none`.
+User settings remain in `~/.baoyu-skills/baoyu-post-to-wechat/EXTEND.md` (or the existing project/XDG override). For browser articles, `default_original: true`, `default_author: Jeff.Liu`, `default_collection: AI相关`, and `default_content_source: 内容由AI生成` request the screenshot-aligned settings. Use `default_publish_method: browser`; API mode cannot apply those settings. Each request can override them with `--author`, `--no-original`, `--no-collection`, and `--content-source none`.
 
 The installed skill is a symlink to the maintained checkout. The previous installation and settings are backed up outside skill-discovery directories under `~/.codex/skill-backups`. To roll back, move the symlink aside and restore the backed-up directory to its original location; restore the settings backup if needed. Do not delete the browser profile: it holds the login session.
 
