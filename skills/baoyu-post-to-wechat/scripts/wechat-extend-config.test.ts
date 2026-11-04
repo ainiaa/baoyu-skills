@@ -11,6 +11,27 @@ import {
   resolveAccount,
 } from "./wechat-extend-config.ts";
 
+test('declaration defaults load and account false overrides global true', async (t) => {
+  const root = await makeTempDir('wechat-declaration-config-');
+  t.after(() => fs.rm(root, { recursive: true, force: true }));
+  useCwd(t, root);
+  await writeExtendFile(root, 'default_original: true\ndefault_content_source: 内容由AI生成\naccounts:\n  - name: Work\n    alias: work\n    default_original: false\n    default_content_source: 个人观点仅供参考\n');
+  const config = loadWechatExtendConfig();
+  assert.equal(config.default_original, true);
+  assert.equal(resolveAccount(config, 'work').default_original, false);
+  assert.equal(resolveAccount(config, 'work').default_content_source, '个人观点仅供参考');
+});
+
+test('invalid declaration defaults are rejected', async (t) => {
+  const root = await makeTempDir('wechat-declaration-invalid-');
+  t.after(() => fs.rm(root, { recursive: true, force: true }));
+  useCwd(t, root);
+  await writeExtendFile(root, 'default_original: maybe\n');
+  assert.throws(() => loadWechatExtendConfig(), /original/i);
+  await writeExtendFile(root, 'default_content_source: 猜测\n');
+  assert.throws(() => loadWechatExtendConfig(), /content.source/i);
+});
+
 function useCwd(t: TestContext, cwd: string): void {
   const previous = process.cwd();
   process.chdir(cwd);

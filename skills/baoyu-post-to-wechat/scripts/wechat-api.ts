@@ -16,6 +16,7 @@ import {
 } from "./wechat-image-processor.ts";
 import { loadUploadAsset } from "./wechat-image-loader.ts";
 import { wechatHttp, buildMultipart, type WechatClient } from "./wechat-http.ts";
+import { resolveDeclarations, assertApiDeclarationsSupported } from './wechat-declarations.ts';
 import {
   type RemotePublishConfig,
   normalizeRemoteConfig,
@@ -540,6 +541,8 @@ interface CliArgs {
   author?: string;
   summary?: string;
   sourceUrl?: string;
+  original?: boolean;
+  contentSource?: string;
   theme: string;
   color?: string;
   cover?: string;
@@ -587,6 +590,13 @@ function parseArgs(argv: string[]): CliArgs {
       args.summary = argv[++i];
     } else if (arg === "--source-url" && argv[i + 1]) {
       args.sourceUrl = argv[++i];
+    } else if (arg === '--original') {
+      args.original = true;
+    } else if (arg === '--no-original') {
+      args.original = false;
+    } else if (arg === '--content-source') {
+      if (!argv[i + 1] || argv[i + 1]!.startsWith('--')) throw new Error('--content-source requires a value');
+      args.contentSource = argv[++i];
     } else if (arg === "--theme" && argv[i + 1]) {
       args.theme = argv[++i]!;
     } else if (arg === "--color" && argv[i + 1]) {
@@ -697,6 +707,13 @@ async function main(): Promise<void> {
     process.exit(1);
   }
 
+  const extConfig = loadWechatExtendConfig();
+  const resolved = resolveAccount(extConfig, args.account);
+  const metadataPath = args.isHtml ? filePath.replace(/\.html$/i, '.md') : filePath;
+  const declarationMetadata = fs.existsSync(metadataPath) && fs.statSync(metadataPath).isFile()
+    ? parseFrontmatter(fs.readFileSync(metadataPath, 'utf8')).frontmatter : {};
+  assertApiDeclarationsSupported(resolveDeclarations(args, declarationMetadata, resolved));
+
   const baseDir = path.dirname(filePath);
   let title = args.title || "";
   let author = args.author || "";
@@ -769,8 +786,6 @@ async function main(): Promise<void> {
   if (sourceUrl) console.error(`[wechat-api] Source URL: ${sourceUrl}`);
   console.error(`[wechat-api] Type: ${args.articleType}`);
 
-  const extConfig = loadWechatExtendConfig();
-  const resolved = resolveAccount(extConfig, args.account);
   if (resolved.name) console.error(`[wechat-api] Account: ${resolved.name} (${resolved.alias})`);
 
   if (!author && resolved.default_author) author = resolved.default_author;

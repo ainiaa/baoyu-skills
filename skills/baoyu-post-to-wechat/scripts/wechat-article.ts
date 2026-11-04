@@ -4,9 +4,11 @@ import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import process from 'node:process';
 import { fileURLToPath } from 'node:url';
-import { launchChrome, tryConnectExisting, findExistingChromeDebugPort, getPageSession, waitForNewTab, clickElement, typeText, evaluate, sleep, getAccountProfileDir, type ChromeSession, type CdpConnection } from './cdp.ts';
+import { connectChrome, getPageSession, waitForNewTab, clickElement, typeText, evaluate, sleep, resolveBrowserProfile, type ChromeSession, type CdpConnection } from './cdp.ts';
 import { loadWechatExtendConfig, resolveAccount } from './wechat-extend-config.ts';
 import { prepareWechatBodyImageUpload } from './wechat-image-processor.ts';
+import { parseFrontmatter } from 'baoyu-md/src/content.ts';
+import { applyDeclarations, verifySavedDeclarations, resolveDeclarations } from './wechat-declarations.ts';
 
 const WECHAT_URL = 'https://mp.weixin.qq.com/';
 const BODY_EDITOR_SELECTOR = '.rich_media_content .ProseMirror';
@@ -32,6 +34,8 @@ interface ArticleOptions {
   submit?: boolean;
   profileDir?: string;
   cdpPort?: number;
+  original?: boolean;
+  contentSource?: string;
 }
 
 async function sendQrToTelegram(session: ChromeSession): Promise<void> {
@@ -816,6 +820,7 @@ async function waitForDraftSaved(session: ChromeSession, timeoutMs = 60_000): Pr
 }
 
 export async function postArticle(options: ArticleOptions): Promise<void> {
+  const declarations = resolveDeclarations(options);
   const { title, content, htmlFile, markdownFile, theme, color, citeStatus = true, author, summary, images = [], submit = false, profileDir, cdpPort } = options;
   let { contentImages = [] } = options;
   let effectiveTitle = title || '';
@@ -854,27 +859,7 @@ export async function postArticle(options: ArticleOptions): Promise<void> {
   if (effectiveTitle && effectiveTitle.length > 64) throw new Error(`Title too long: ${effectiveTitle.length} chars (max 64)`);
   if (!content && !effectiveHtmlFile) throw new Error('Either --content, --html, or --markdown is required');
 
-  let cdp: CdpConnection;
-  let chrome: ReturnType<typeof import('node:child_process').spawn> | null = null;
-
-  // Try connecting to existing Chrome: explicit port > auto-detect > launch new
-  const portToTry = cdpPort ?? await findExistingChromeDebugPort(profileDir);
-  if (portToTry) {
-    const existing = await tryConnectExisting(portToTry);
-    if (existing) {
-      console.log(`[cdp] Connected to existing Chrome on port ${portToTry}`);
-      cdp = existing;
-    } else {
-      console.log(`[cdp] Port ${portToTry} not available, launching new Chrome...`);
-      const launched = await launchChrome(WECHAT_URL, profileDir);
-      cdp = launched.cdp;
-      chrome = launched.chrome;
-    }
-  } else {
-    const launched = await launchChrome(WECHAT_URL, profileDir);
-    cdp = launched.cdp;
-    chrome = launched.chrome;
-  }
+  const { cdp, chrome } = await connectChrome(WECHAT_URL, { profileDir, cdpPort });
 
   try {
     console.log('[wechat] Waiting for page load...');
@@ -1084,12 +1069,18 @@ export async function postArticle(options: ArticleOptions): Promise<void> {
 
     await verifyTitleUnchangedBeforeSave(session, effectiveTitle);
 
+    await applyDeclarations(session, { ...declarations, author: effectiveAuthor });
+
     console.log('[wechat] Saving as draft...');
     await evaluate(session, `document.querySelector('#js_submit button').click()`);
     const appmsgid = await waitForDraftSaved(session);
+    await verifySavedDeclarations(session, declarations);
     console.log(`[wechat] Draft saved successfully! appmsgid: ${appmsgid}`);
 
     console.log('[wechat] Done. Browser window left open.');
+  } catch (error) {
+    console.error('[wechat] Upload interrupted. The browser was left open; check the editor/draft before retrying to avoid duplicate drafts.');
+    throw error;
   } finally {
     cdp.close();
   }
@@ -1116,6 +1107,9 @@ Options:
   --profile <dir>    Chrome profile directory
   --account <alias>  Select account by alias (for multi-account setups)
   --cdp-port <port>  Connect to existing Chrome debug port instead of launching new instance
+  --original         Declare text originality (browser article mode)
+  --no-original      Do not declare originality (overrides account default)
+  --content-source <text>  Creation-source label, e.g. "内容由AI生成"; "none" clears it
 
 Examples:
   npx -y bun wechat-article.ts --markdown article.md
@@ -1151,6 +1145,8 @@ async function main(): Promise<void> {
   let profileDir: string | undefined;
   let cdpPort: number | undefined;
   let accountAlias: string | undefined;
+  let original: boolean | undefined;
+  let contentSource: string | undefined;
 
   for (let i = 0; i < args.length; i++) {
     const arg = args[i]!;
@@ -1168,7 +1164,16 @@ async function main(): Promise<void> {
     else if (arg === '--submit') submit = true;
     else if (arg === '--profile' && args[i + 1]) profileDir = args[++i];
     else if (arg === '--account' && args[i + 1]) accountAlias = args[++i];
-    else if (arg === '--cdp-port' && args[i + 1]) cdpPort = parseInt(args[++i]!, 10);
+    else if (arg === '--cdp-port') {
+      if (!args[i + 1] || !/^\d+$/.test(args[i + 1]!)) throw new Error('--cdp-port requires an integer from 1 to 65535');
+      cdpPort = Number(args[++i]);
+    }
+    else if (arg === '--original') original = true;
+    else if (arg === '--no-original') original = false;
+    else if (arg === '--content-source') {
+      if (!args[i + 1] || args[i + 1]!.startsWith('--')) throw new Error('--content-source requires a value');
+      contentSource = args[++i];
+    }
   }
 
   const extConfig = loadWechatExtendConfig();
@@ -1177,14 +1182,14 @@ async function main(): Promise<void> {
 
   if (!author && resolved.default_author) author = resolved.default_author;
 
-  if (!profileDir && resolved.alias) {
-    profileDir = resolved.chrome_profile_path || getAccountProfileDir(resolved.alias);
-  }
+  profileDir = resolveBrowserProfile(resolved, profileDir);
+  const frontmatter = markdownFile ? parseFrontmatter(fs.readFileSync(markdownFile, 'utf8')).frontmatter : {};
+  const declarations = resolveDeclarations({ original, contentSource }, frontmatter, resolved);
 
   if (!markdownFile && !htmlFile && !title) { console.error('Error: --title is required (or use --markdown/--html)'); process.exit(1); }
   if (!markdownFile && !htmlFile && !content) { console.error('Error: --content, --html, or --markdown is required'); process.exit(1); }
 
-  await postArticle({ title: title || '', content, htmlFile, markdownFile, theme, color, citeStatus, author, summary, images, submit, profileDir, cdpPort });
+  await postArticle({ title: title || '', content, htmlFile, markdownFile, theme, color, citeStatus, author, summary, images, submit, profileDir, cdpPort, ...declarations });
 }
 
 await main().then(() => {

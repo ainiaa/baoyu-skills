@@ -1,7 +1,7 @@
 ---
 name: baoyu-post-to-wechat
 description: Posts content to WeChat Official Account (微信公众号) via API or Chrome CDP. Supports article posting (文章) with HTML, markdown, or plain text input, and image-text posting (贴图, formerly 图文) with multiple images. Markdown article workflows default to converting ordinary external links into bottom citations for WeChat-friendly output. Use when user mentions "发布公众号", "post to wechat", "微信公众号", or "贴图/图文/文章".
-version: 1.118.2
+version: 1.118.2-jeff.1
 metadata:
   openclaw:
     homepage: https://github.com/JimLiu/baoyu-skills#baoyu-post-to-wechat
@@ -12,6 +12,10 @@ metadata:
 ---
 
 # Post to WeChat Official Account
+
+## Maintained Fork
+
+This installation is maintained in `ainiaa/baoyu-skills`, branch `jeff/wechat-reliability`. Update by merging upstream into that branch; do not reinstall the upstream skill over this installation. See [fork maintenance](references/fork-maintenance.md) for update, rollback and verification instructions.
 
 ## User Input Tools
 
@@ -68,6 +72,8 @@ default_publish_method: browser
 default_author: 宝玉
 need_open_comment: 1
 only_fans_can_comment: 0
+default_original: true
+default_content_source: 内容由AI生成
 chrome_profile_path: /path/to/chrome/profile
 
 # Remote API publishing (optional) — only set if WeChat's IP allowlist
@@ -87,6 +93,8 @@ Only the typed `remote_publish_*` keys are honored (no raw `ssh`/`scp` options).
 **Theme options**: default, grace, simple, modern. **Color presets**: blue, green, vermilion, yellow, purple, sky, rose, olive, black, gray, pink, red, orange (or hex).
 
 **Value priority**: CLI args → frontmatter → EXTEND.md (account-level → global) → skill defaults.
+
+`default_original` and `default_content_source` apply to **browser articles**. They are optional: without an explicit value, preserve the editor's existing selection. Never infer originality or AI provenance from the article. Use only a user-authorized declaration/default. When either declaration is requested, select browser article mode; the API script rejects unsupported declarations before uploading rather than silently dropping them. Image-text posting does not implement these article declaration settings.
 
 ## Multi-Account
 
@@ -157,6 +165,8 @@ Ask method unless specified in EXTEND.md or CLI:
 | `browser` | Slow | Chrome + logged-in session |
 | `remote-api` | Fast | API credentials + an SSH-reachable server whose IP is on the WeChat allowlist |
 
+When resolved `original` is true or a creation-source label is requested, use `browser` even if the usual default is API. Explain that these settings are applied in the editor. Never retry through API and discard the requested declarations when browser connection fails.
+
 **API selected + missing credentials** → run guided setup per `references/api-setup.md` (writes to `.baoyu-skills/.env`).
 
 **`remote-api`**: for when "公众号设置 → IP 白名单" excludes the local IP but includes a server's. Rendering, image processing, draft assembly and HTML rewriting stay local; only the HTTPS calls to `api.weixin.qq.com` (token, uploadimg, add_material, draft/add) go through an SSH SOCKS5 forward (`ssh -N -D`), so WeChat sees the server's IP. Nothing is written to the remote host; `AppSecret` never leaves the local process. Remote needs only `sshd` + outbound network. Usage: "Remote API method" in Step 4.
@@ -214,13 +224,18 @@ Any `--remote-*` flag implies `--remote`. CLI values override account-level then
 ```bash
 ${BUN_X} {baseDir}/scripts/wechat-article.ts --markdown <markdown_file> --theme <theme> [--color <color>] [--no-cite]
 ${BUN_X} {baseDir}/scripts/wechat-article.ts --html <html_file>
+${BUN_X} {baseDir}/scripts/wechat-article.ts --markdown <markdown_file> --original --content-source "内容由AI生成"
 ```
+
+Browser article declarations: CLI `--original` / `--no-original` and `--content-source` → Markdown frontmatter `original` / `content_source` → account/global `default_original` / `default_content_source`. Use `--content-source none` for “无需声明”. These are independent of `--source-url` (“阅读原文”). The script applies only configured fields, saves the draft, reloads into a new document and verifies persisted selections. Missing/ambiguous/disabled controls or failed verification are errors, not successful completion. Leave the browser available for inspection and check the existing draft before rerunning after an interrupted save.
+
+Connection handling: reuse the selected account/profile, retry connection at most three times, and preserve the underlying error. A failed explicit `--cdp-port` does not launch a different browser. A running profile without a working debug endpoint is reported; never kill unrelated Chrome processes or delete the profile to recover. Tests must use Mock/local protocol fixtures and must not launch desktop apps without the user's explicit consent.
 
 Parameters and placeholder flow: `references/article-posting.md`.
 
 ### Step 5: Completion Report
 
-Report: input type + path; method; theme/color; title, summary, inline image count; comments open/closed + fans-only/all (API only); "✓ Draft saved to WeChat Official Account" + `media_id` (API only); next step for API: https://mp.weixin.qq.com → 内容管理 → 草稿箱; files created (`post-to-wechat/YYYY-MM-DD/slug.md` for plain text, `slug.html` if converted).
+Report: input type + path; method; theme/color; title, summary, inline image count; comments open/closed + fans-only/all (API only); requested original/creation-source settings and whether reload verification passed (browser articles); "✓ Draft saved to WeChat Official Account" + `media_id` (API only); next step for API: https://mp.weixin.qq.com → 内容管理 → 草稿箱; files created (`post-to-wechat/YYYY-MM-DD/slug.md` for plain text, `slug.html` if converted). Do not describe a saved draft as published.
 
 ## Feature Comparison
 

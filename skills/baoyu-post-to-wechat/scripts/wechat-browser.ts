@@ -715,9 +715,7 @@ async function main(): Promise<void> {
   const resolved = resolveAccount(extConfig, accountAlias);
   if (resolved.name) console.log(`[wechat-browser] Account: ${resolved.name} (${resolved.alias})`);
 
-  if (!profileDir && resolved.alias) {
-    profileDir = resolved.chrome_profile_path || getAccountProfileDir(resolved.alias);
-  }
+  profileDir = profileDir || resolved.chrome_profile_path || (resolved.alias ? getAccountProfileDir(resolved.alias) : undefined);
 
   if (!markdownFile && !title) {
     console.error('Error: --title or --markdown is required');
