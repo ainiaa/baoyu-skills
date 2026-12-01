@@ -13,7 +13,15 @@ Skills shared by Baoyu for improving daily work efficiency with AI Agents (Claud
 
 > **Tip**: This repository contains 20+ skills. Install only the ones you actually need — bulk-installing every skill adds unnecessary context overhead for your AI agent on every run.
 
-### Quick Install (Recommended)
+### Install WeChat Post Editor
+
+```sh
+npx skills add ainiaa/baoyu-skills --skill wechat-post-editor
+```
+
+See the [fork guide](./FORK.md) for setup and migration.
+
+### Install Baoyu’s Upstream Collection
 
 ```bash
 npx skills add jimliu/baoyu-skills
@@ -26,16 +34,16 @@ If you only need a subset of skills in one project, you do not need to install t
 ```text
 <project>/.agents/skills/baoyu-cover-image/SKILL.md
 <project>/.agents/skills/baoyu-article-illustrator/SKILL.md
-<project>/.agents/skills/baoyu-post-to-wechat/SKILL.md
+<project>/.agents/skills/wechat-post-editor/SKILL.md
 ```
 
 For a WeChat Official Account article workflow, the usual minimal set is:
 
 - `baoyu-cover-image`
 - `baoyu-article-illustrator`
-- `baoyu-post-to-wechat`
+- `wechat-post-editor`
 
-You do not need to install `baoyu-markdown-to-html` separately. `baoyu-post-to-wechat` already includes the Markdown to WeChat-ready HTML conversion flow. Install `baoyu-format-markdown` only if you need to first turn raw text or drafts into structured Markdown articles with titles, summaries, headings, bold text, lists, and similar formatting.
+You do not need to install `baoyu-markdown-to-html` separately. `wechat-post-editor` already includes the Markdown to WeChat-ready HTML conversion flow. Install `baoyu-format-markdown` only if you need to first turn raw text or drafts into structured Markdown articles with titles, summaries, headings, bold text, lists, and similar formatting.
 
 Place WeChat API credentials according to the scope you want:
 
@@ -639,12 +647,12 @@ Plain text input is treated as a regular post. Markdown files are treated as X A
 /baoyu-post-to-x --article path/to/article.md
 ```
 
-#### baoyu-post-to-wechat
+#### wechat-post-editor
 
 Install the fork’s WeChat skill
 
 ```sh
-npx skills add ainiaa/baoyu-skills --skill baoyu-post-to-wechat
+npx skills add ainiaa/baoyu-skills --skill wechat-post-editor
 ```
 
 Save and verify WeChat Official Account drafts. In this fork, you can also append published article links to an existing draft in Ego or CDP. New drafts support two modes:
@@ -652,25 +660,25 @@ Save and verify WeChat Official Account drafts. In this fork, you can also appen
 **Image-Text (贴图)** - Multiple images with short title/content:
 
 ```bash
-/baoyu-post-to-wechat 贴图 --markdown article.md --images ./photos/
-/baoyu-post-to-wechat 贴图 --markdown article.md --image img1.png --image img2.png --image img3.png
-/baoyu-post-to-wechat 贴图 --title "标题" --content "内容" --image img1.png --submit
+/wechat-post-editor 贴图 --markdown article.md --images ./photos/
+/wechat-post-editor 贴图 --markdown article.md --image img1.png --image img2.png --image img3.png
+/wechat-post-editor 贴图 --title "标题" --content "内容" --image img1.png --submit
 ```
 
 **Article (文章)** - Full markdown/HTML with rich formatting:
 
 ```bash
-/baoyu-post-to-wechat 文章 --markdown article.md
-/baoyu-post-to-wechat 文章 --markdown article.md --theme grace
-/baoyu-post-to-wechat 文章 --html article.html
+/wechat-post-editor 文章 --markdown article.md
+/wechat-post-editor 文章 --markdown article.md --theme grace
+/wechat-post-editor 文章 --html article.html
 ```
 
 **Publishing Methods**:
 
 | Method | Speed | Requirements |
 |--------|-------|--------------|
-| API (Recommended) | Fast | API credentials (local IP allowlisted in WeChat) |
-| Browser | Slow | Chrome, login session |
+| Browser (Default) | Slow | Chrome, login session |
+| API | Fast | API credentials (local IP allowlisted in WeChat) |
 | Remote API | Fast | API credentials + SSH-reachable server whose IP is on WeChat's allowlist |
 
 **API Configuration** (for faster publishing):
@@ -703,10 +711,10 @@ Then publish with `--remote` (or set `default_publish_method: remote-api`). Auth
 **Multi-Account Support**: Manage multiple WeChat Official Accounts via `EXTEND.md`:
 
 ```bash
-mkdir -p .baoyu-skills/baoyu-post-to-wechat
+mkdir -p .baoyu-skills/wechat-post-editor
 ```
 
-Create `.baoyu-skills/baoyu-post-to-wechat/EXTEND.md`:
+Create `.baoyu-skills/wechat-post-editor/EXTEND.md`:
 
 ```yaml
 # Global settings (shared across all accounts)

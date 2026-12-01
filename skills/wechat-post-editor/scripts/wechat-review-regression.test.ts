@@ -52,7 +52,7 @@ test('uniformly indented article metadata keeps its own declaration', () => {
 test('API dry-run reads HTML metadata before account defaults and advertises file input', t => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'wx-meta-api-'));
   t.after(() => fs.rmSync(dir, {recursive:true,force:true}));
-  const config = path.join(dir,'.baoyu-skills','baoyu-post-to-wechat');
+  const config = path.join(dir,'.baoyu-skills','wechat-post-editor');
   fs.mkdirSync(config,{recursive:true});
   fs.writeFileSync(path.join(config,'EXTEND.md'),'default_author: Account');
   fs.writeFileSync(path.join(dir,'album.html'), '<title>Album</title><meta name=author content="A &amp; B"><meta content="Article digest" name=description><body>Body</body>');
@@ -94,8 +94,8 @@ test('same HTML draft produces matching browser, API preview and submitted metad
   const cwd = process.cwd();
   process.chdir(dir);
   t.after(() => { process.chdir(cwd); fs.rmSync(dir,{recursive:true,force:true}); });
-  fs.mkdirSync('.baoyu-skills/baoyu-post-to-wechat',{recursive:true});
-  fs.writeFileSync('.baoyu-skills/baoyu-post-to-wechat/EXTEND.md','accounts:\n  - name: Fixture\n    alias: fixture\n    app_id: mock\n    app_secret: mock');
+  fs.mkdirSync('.baoyu-skills/wechat-post-editor',{recursive:true});
+  fs.writeFileSync('.baoyu-skills/wechat-post-editor/EXTEND.md','accounts:\n  - name: Fixture\n    alias: fixture\n    app_id: mock\n    app_secret: mock');
   fs.writeFileSync('post.html','<html><head><title>HTML title</title><meta name="author" content="HTML author"><meta name="description" content="HTML digest"></head><p>Body</p></html>');
   fs.writeFileSync('post.md','---\n  title: Companion\n  summary: Companion digest\n  author: Companion author\n---\n# Other');
   const run = (script:string, args:string[]) => spawnSync(process.execPath,['--import',import.meta.resolve('tsx'),path.join(import.meta.dirname,script),...args],{encoding:'utf8',env:{...process.env,HOME:dir,XDG_CONFIG_HOME:dir}});
@@ -138,8 +138,8 @@ test('gallery preview omits automatic summary and rejects each unsupported expli
   process.chdir(dir);
   t.after(() => { process.chdir(cwd); fs.rmSync(dir,{recursive:true,force:true}); });
   const {runWechatApi, publishToDraft} = await import('./wechat-api.ts');
-  fs.mkdirSync('.baoyu-skills/baoyu-post-to-wechat',{recursive:true});
-  fs.writeFileSync('.baoyu-skills/baoyu-post-to-wechat/EXTEND.md','default_author: Fixture');
+  fs.mkdirSync('.baoyu-skills/wechat-post-editor',{recursive:true});
+  fs.writeFileSync('.baoyu-skills/wechat-post-editor/EXTEND.md','default_author: Fixture');
   fs.writeFileSync('album.html','<p>A sufficiently long paragraph for an automatic digest.</p>');
   const output: string[] = [];
   t.mock.method(console,'log',(value:string) => output.push(value));
@@ -251,8 +251,8 @@ test('new drafts reject malformed read-more URLs from CLI and metadata before re
   const previous = process.cwd();
   process.chdir(root);
   t.after(() => { process.chdir(previous); fs.rmSync(root,{recursive:true,force:true}); });
-  fs.mkdirSync('.baoyu-skills/baoyu-post-to-wechat', {recursive:true});
-  fs.writeFileSync('.baoyu-skills/baoyu-post-to-wechat/EXTEND.md','default_author: Fixture');
+  fs.mkdirSync('.baoyu-skills/wechat-post-editor', {recursive:true});
+  fs.writeFileSync('.baoyu-skills/wechat-post-editor/EXTEND.md','default_author: Fixture');
   fs.writeFileSync('post.html','<title>Fixture</title><p>Body</p>');
   const {runWechatApi} = await import('./wechat-api.ts');
   t.mock.method(globalThis,'fetch',async () => assert.fail('Unexpected HTTP'));

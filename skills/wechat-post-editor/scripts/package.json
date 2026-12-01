@@ -1,7 +1,10 @@
 {
-  "name": "baoyu-post-to-wechat-scripts",
+  "name": "wechat-post-editor-scripts",
   "private": true,
   "type": "module",
+  "devDependencies": {
+    "@types/node": "22.19.17"
+  },
   "dependencies": {
     "@jsquash/webp": "^1.5.0",
     "baoyu-chrome-cdp": "^0.1.1",
@@ -12,8 +15,5 @@
     "remark-parse": "^11.0.0",
     "unified": "^11.0.5",
     "socks": "^2.8.9"
-  },
-  "devDependencies": {
-    "@types/node": "22.19.17"
   }
 }

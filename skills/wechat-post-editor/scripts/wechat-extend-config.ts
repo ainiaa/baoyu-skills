@@ -209,14 +209,14 @@ function parseWechatExtend(content: string): WechatExtendConfig {
 }
 
 export function loadWechatExtendConfig(): WechatExtendConfig {
-  const paths = [
-    path.join(process.cwd(), ".baoyu-skills", "baoyu-post-to-wechat", "EXTEND.md"),
-    path.join(
-      process.env.XDG_CONFIG_HOME || path.join(homeDir(), ".config"),
-      "baoyu-skills", "baoyu-post-to-wechat", "EXTEND.md"
-    ),
-    path.join(homeDir(), ".baoyu-skills", "baoyu-post-to-wechat", "EXTEND.md"),
+  const configDirectories = [
+    path.join(process.cwd(), ".baoyu-skills"),
+    path.join(process.env.XDG_CONFIG_HOME || path.join(homeDir(), ".config"), "baoyu-skills"),
+    path.join(homeDir(), ".baoyu-skills"),
   ];
+  const paths = ["wechat-post-editor", "baoyu-post-to-wechat"].flatMap(skillName =>
+    configDirectories.map(directory => path.join(directory, skillName, "EXTEND.md")),
+  );
   for (const p of paths) {
     let content: string;
     try {

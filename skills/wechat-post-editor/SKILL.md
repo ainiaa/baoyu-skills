@@ -1,21 +1,21 @@
 ---
-name: baoyu-post-to-wechat
+name: wechat-post-editor
 description: Saves WeChat Official Account (微信公众号) drafts through the browser by default, with a configured fixed-egress API fallback for eligible new article drafts. Supports new articles from HTML, Markdown or plain text, image-text posts (贴图), and appending published article links to an existing draft through the editor. Use when user mentions "发布公众号", "post to wechat", "微信公众号", or "贴图/图文/文章".
-version: 1.119.0
+version: 0.1.0
 metadata:
   openclaw:
-    homepage: https://github.com/ainiaa/baoyu-skills#baoyu-post-to-wechat
+    homepage: https://github.com/ainiaa/baoyu-skills
     requires:
       anyBins:
         - bun
         - npx
 ---
 
-# Post to WeChat Official Account
+# WeChat Post Editor
 
 ## Maintained Fork
 
-This installation is maintained in `ainiaa/baoyu-skills`, branch `main`. Install the tagged release or update from the maintained fork. See [fork maintenance](references/fork-maintenance.md) for update, rollback and verification instructions.
+`wechat-post-editor` is maintained in `ainiaa/baoyu-skills`, branch `main`. It has its own installation and preferences. See [fork maintenance](references/fork-maintenance.md) for upstream tracking, rollback and verification.
 
 ## User Input Tools
 
@@ -49,11 +49,11 @@ First hit wins:
 
 | Path | Scope |
 |------|-------|
-| `.baoyu-skills/baoyu-post-to-wechat/EXTEND.md` | Project |
-| `${XDG_CONFIG_HOME:-$HOME/.config}/baoyu-skills/baoyu-post-to-wechat/EXTEND.md` | XDG |
-| `$HOME/.baoyu-skills/baoyu-post-to-wechat/EXTEND.md` | User home |
+| `.baoyu-skills/wechat-post-editor/EXTEND.md` | Project |
+| `${XDG_CONFIG_HOME:-$HOME/.config}/baoyu-skills/wechat-post-editor/EXTEND.md` | XDG |
+| `$HOME/.baoyu-skills/wechat-post-editor/EXTEND.md` | User home |
 
-Found → apply. Not found → run first-time setup (`references/config/first-time-setup.md`) before anything else.
+When all three paths are absent, read the legacy `baoyu-post-to-wechat/EXTEND.md` paths in the same order. To change preferences while using a legacy file, first copy the complete file to the `wechat-post-editor` path at the same scope, then edit the copy. Each file supplies the complete configuration, including any account settings. If neither name has preferences, run [first-time setup](references/config/first-time-setup.md).
 
 **Minimum keys** (case-insensitive, accept `1/0` or `true/false`):
 

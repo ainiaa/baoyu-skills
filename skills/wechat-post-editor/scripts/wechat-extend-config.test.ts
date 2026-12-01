@@ -120,8 +120,8 @@ async function writeEnvFile(root: string, content: string): Promise<void> {
   await fs.writeFile(envPath, content);
 }
 
-async function writeExtendFile(root: string, content: string): Promise<void> {
-  const extendPath = path.join(root, ".baoyu-skills", "baoyu-post-to-wechat", "EXTEND.md");
+async function writeExtendFile(root: string, content: string, skillName = "wechat-post-editor"): Promise<void> {
+  const extendPath = path.join(root, ".baoyu-skills", skillName, "EXTEND.md");
   await fs.mkdir(path.dirname(extendPath), { recursive: true });
   await fs.writeFile(extendPath, content);
 }
@@ -141,6 +141,36 @@ function useXdgConfigHome(t: TestContext, value: string | undefined): void {
     process.env.XDG_CONFIG_HOME = previous;
   });
 }
+
+test("editor preferences use their own project, XDG and home paths before legacy preferences", async (t) => {
+  const root = await makeTempDir("wechat-editor-preferences-");
+  t.after(() => fs.rm(root, { recursive: true, force: true }));
+  const project = path.join(root, "project");
+  const home = path.join(root, "user");
+  const xdg = path.join(root, "xdg");
+  await writeExtendFile(project, "default_author: Legacy", "baoyu-post-to-wechat");
+  useCwd(t, project);
+  useHome(t, home);
+  useXdgConfigHome(t, xdg);
+
+  assert.equal(loadWechatExtendConfig().default_author, "Legacy");
+  await writeExtendFile(home, "default_author: Editor home");
+  assert.equal(loadWechatExtendConfig().default_author, "Editor home");
+  await fs.mkdir(path.join(xdg, "baoyu-skills", "wechat-post-editor"), { recursive: true });
+  await fs.writeFile(path.join(xdg, "baoyu-skills", "wechat-post-editor", "EXTEND.md"), "default_author: Editor XDG");
+  assert.equal(loadWechatExtendConfig().default_author, "Editor XDG");
+  await writeExtendFile(project, "default_author: Editor project");
+  assert.equal(loadWechatExtendConfig().default_author, "Editor project");
+});
+
+test("invalid editor preferences do not fall through to legacy preferences", async (t) => {
+  const root = await makeTempDir("wechat-editor-invalid-preferences-");
+  t.after(() => fs.rm(root, { recursive: true, force: true }));
+  await writeExtendFile(root, "default_original: true", "baoyu-post-to-wechat");
+  await writeExtendFile(root, "default_original: invalid");
+  useCwd(t, root);
+  assert.throws(loadWechatExtendConfig, /original/i);
+});
 
 test("loadCredentials selects the first complete source without mixing values across sources", async (t) => {
   const cwdRoot = await makeTempDir("wechat-creds-cwd-");
@@ -528,7 +558,7 @@ test('an unreadable project config cannot fall through to a different account', 
   const root = await makeTempDir('wechat-config-read-');
   t.after(() => fs.rm(root, { recursive: true, force: true }));
   useCwd(t, root);
-  await fs.mkdir('.baoyu-skills/baoyu-post-to-wechat/EXTEND.md', { recursive: true });
+  await fs.mkdir('.baoyu-skills/wechat-post-editor/EXTEND.md', { recursive: true });
   assert.throws(loadWechatExtendConfig, { code: 'EISDIR' });
 });
 
@@ -553,8 +583,8 @@ test('a broken project config symlink cannot select fallback credentials', async
   const root = await makeTempDir('wechat-config-symlink-');
   t.after(() => fs.rm(root, {recursive:true, force:true}));
   useCwd(t,root);
-  await fs.mkdir('.baoyu-skills/baoyu-post-to-wechat', {recursive:true});
-  await fs.symlink('missing.md','.baoyu-skills/baoyu-post-to-wechat/EXTEND.md');
+  await fs.mkdir('.baoyu-skills/wechat-post-editor', {recursive:true});
+  await fs.symlink('missing.md','.baoyu-skills/wechat-post-editor/EXTEND.md');
   assert.throws(loadWechatExtendConfig, {code:'ENOENT'});
 });
 

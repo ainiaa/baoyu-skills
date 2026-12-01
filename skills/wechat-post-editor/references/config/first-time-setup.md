@@ -1,6 +1,6 @@
 ---
 name: first-time-setup
-description: First-time setup flow for baoyu-post-to-wechat preferences
+description: First-time setup flow for wechat-post-editor preferences
 ---
 
 # First-Time Setup
@@ -111,8 +111,8 @@ options:
 
 | Choice | Path | Scope |
 |--------|------|-------|
-| Project | `.baoyu-skills/baoyu-post-to-wechat/EXTEND.md` | Current project |
-| User | `~/.baoyu-skills/baoyu-post-to-wechat/EXTEND.md` | All projects |
+| Project | `.baoyu-skills/wechat-post-editor/EXTEND.md` | Current project |
+| User | `~/.baoyu-skills/wechat-post-editor/EXTEND.md` | All projects |
 
 ## After Setup
 
@@ -178,4 +178,4 @@ accounts:
 ## Later Changes
 
 - Add accounts: add an `accounts:` block, move per-account settings (author, publish method, comments) into entries, keep theme/color global, give each a unique `alias` (used by `--account` and Chrome profile naming), set `default: true` on the primary.
-- Edit EXTEND.md directly, or delete it to rerun setup.
+- Edit the active `wechat-post-editor/EXTEND.md`. If the legacy file is active, copy the complete file to the matching `wechat-post-editor` path before editing. Setup runs when every current and legacy preference path is absent.
