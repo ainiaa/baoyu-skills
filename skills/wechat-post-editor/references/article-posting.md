@@ -247,5 +247,5 @@ run this check. Keep response files private: they contain full article content.
 From the repository root, run the strict TypeScript check for all production scripts:
 
 ```sh
-node_modules/.bin/tsc --project skills/baoyu-post-to-wechat/scripts/tsconfig.check.json
+node_modules/.bin/tsc --project skills/wechat-post-editor/scripts/tsconfig.check.json
 ```

@@ -2,8 +2,7 @@
   "extends": "./tsconfig.draft-check.json",
   "compilerOptions": {
     "module": "ESNext",
-    "moduleResolution": "Bundler",
-    "typeRoots": ["./node_modules/@types"]
+    "moduleResolution": "Bundler"
   },
   "include": ["*.ts"],
   "exclude": ["*.test.ts"]

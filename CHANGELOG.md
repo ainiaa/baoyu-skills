@@ -2,6 +2,12 @@
 
 English | [中文](./CHANGELOG.zh.md)
 
+## wechat-post-editor 0.1.0 - 2026-12-01
+
+- Give the maintained WeChat editor its own name, directory and version series.
+- Create and verify article or image-text drafts, and update eligible existing drafts with read-back verification.
+- Read existing WeChat preferences as a fallback when the new preference paths are empty.
+
 ## 2.6.0 - 2026-12-01
 
 ### WeChat drafts

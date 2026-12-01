@@ -36,8 +36,8 @@ test('HTML input preserves supplied image mappings and already hosted images', (
 test('the article CLI identifies a missing local file before CDP setup', async t => {
   const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'wechat-local-html-'));
   t.after(() => fs.rm(dir, { recursive: true, force: true }));
-  await fs.mkdir(path.join(dir, '.baoyu-skills', 'baoyu-post-to-wechat'), { recursive: true });
-  await fs.writeFile(path.join(dir, '.baoyu-skills', 'baoyu-post-to-wechat', 'EXTEND.md'), 'default_publish_method: browser');
+  await fs.mkdir(path.join(dir, '.baoyu-skills', 'wechat-post-editor'), { recursive: true });
+  await fs.writeFile(path.join(dir, '.baoyu-skills', 'wechat-post-editor', 'EXTEND.md'), 'default_publish_method: browser');
   await fs.writeFile(path.join(dir, 'post.html'), '<title>Fixture</title><p>Figure</p><img src="./missing.png">');
   // Invalid CDP port prevents discovery or desktop launch even if preflight regresses.
   const result = spawnSync(process.execPath, ['--import', import.meta.resolve('tsx'), path.join(import.meta.dirname, 'wechat-article.ts'),

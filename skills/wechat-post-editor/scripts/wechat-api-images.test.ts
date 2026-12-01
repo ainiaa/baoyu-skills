@@ -10,8 +10,8 @@ test('new API drafts require every body image and gallery material', async t => 
   const cwd = process.cwd();
   process.chdir(root);
   t.after(async () => { process.chdir(cwd); await fs.rm(root, { recursive: true, force: true }); });
-  await fs.mkdir('.baoyu-skills/baoyu-post-to-wechat', { recursive: true });
-  await fs.writeFile('.baoyu-skills/baoyu-post-to-wechat/EXTEND.md',
+  await fs.mkdir('.baoyu-skills/wechat-post-editor', { recursive: true });
+  await fs.writeFile('.baoyu-skills/wechat-post-editor/EXTEND.md',
     'accounts:\n  - name: Fixture\n    alias: fixture\n    app_id: fixture\n    app_secret: fixture\n');
   const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jvosAAAAASUVORK5CYII=', 'base64');
   await fs.writeFile('good.png', png);

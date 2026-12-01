@@ -23,7 +23,15 @@
 
 > **提示**：本仓库已收录 20+ 个 skill，请按需安装你真正会用到的那几个，不要一次性全装 —— 每个加载的 skill 都会在 Agent 每次运行时占用额外上下文。
 
-### 快速安装（推荐）
+### 安装公众号内容编辑器
+
+```sh
+npx skills add ainiaa/baoyu-skills --skill wechat-post-editor
+```
+
+配置和升级说明见 [维护指南](./FORK.md)。
+
+### 安装宝玉上游技能集
 
 ```bash
 npx skills add jimliu/baoyu-skills
@@ -36,16 +44,16 @@ npx skills add jimliu/baoyu-skills
 ```text
 <project>/.agents/skills/baoyu-cover-image/SKILL.md
 <project>/.agents/skills/baoyu-article-illustrator/SKILL.md
-<project>/.agents/skills/baoyu-post-to-wechat/SKILL.md
+<project>/.agents/skills/wechat-post-editor/SKILL.md
 ```
 
 公众号文章发布的最小组合通常是：
 
 - `baoyu-cover-image`
 - `baoyu-article-illustrator`
-- `baoyu-post-to-wechat`
+- `wechat-post-editor`
 
-不需要单独安装 `baoyu-markdown-to-html`，`baoyu-post-to-wechat` 已内置 Markdown 到公众号可用 HTML 的转换流程。只有需要先把原始文本或草稿整理成 Markdown 文章结构（标题、摘要、层级标题、加粗、列表等）时，再额外安装 `baoyu-format-markdown`。
+不需要单独安装 `baoyu-markdown-to-html`，`wechat-post-editor` 已内置 Markdown 到公众号可用 HTML 的转换流程。只有需要先把原始文本或草稿整理成 Markdown 文章结构（标题、摘要、层级标题、加粗、列表等）时，再额外安装 `baoyu-format-markdown`。
 
 公众号 API 凭证按作用范围放置：
 
@@ -649,12 +657,12 @@ npx skills add JimLiu/baoyu-design
 /baoyu-post-to-x --article path/to/article.md
 ```
 
-#### baoyu-post-to-wechat
+#### wechat-post-editor
 
 安装此维护版的公众号 Skill
 
 ```sh
-npx skills add ainiaa/baoyu-skills --skill baoyu-post-to-wechat
+npx skills add ainiaa/baoyu-skills --skill wechat-post-editor
 ```
 
 保存微信公众号草稿并回读核验。此维护版还支持通过 Ego 或 CDP 给已有草稿追加往期文章链接。新建草稿支持两种模式：
@@ -662,25 +670,25 @@ npx skills add ainiaa/baoyu-skills --skill baoyu-post-to-wechat
 **贴图模式** - 多图配短标题和正文：
 
 ```bash
-/baoyu-post-to-wechat 贴图 --markdown article.md --images ./photos/
-/baoyu-post-to-wechat 贴图 --markdown article.md --image img1.png --image img2.png --image img3.png
-/baoyu-post-to-wechat 贴图 --title "标题" --content "内容" --image img1.png --submit
+/wechat-post-editor 贴图 --markdown article.md --images ./photos/
+/wechat-post-editor 贴图 --markdown article.md --image img1.png --image img2.png --image img3.png
+/wechat-post-editor 贴图 --title "标题" --content "内容" --image img1.png --submit
 ```
 
 **文章模式** - 完整 markdown/HTML 富文本格式：
 
 ```bash
-/baoyu-post-to-wechat 文章 --markdown article.md
-/baoyu-post-to-wechat 文章 --markdown article.md --theme grace
-/baoyu-post-to-wechat 文章 --html article.html
+/wechat-post-editor 文章 --markdown article.md
+/wechat-post-editor 文章 --markdown article.md --theme grace
+/wechat-post-editor 文章 --html article.html
 ```
 
 **发布方式**：
 
 | 方式 | 速度 | 要求 |
 |------|------|------|
-| API（推荐） | 快 | API 凭证（本机 IP 在公众号白名单内） |
-| 浏览器 | 慢 | Chrome，登录会话 |
+| 浏览器（默认） | 慢 | Chrome，登录会话 |
+| API | 快 | API 凭证（本机 IP 在公众号白名单内） |
 | 远程 API | 快 | API 凭证 + 一台 IP 在公众号白名单内、可 SSH 登录的服务器 |
 
 **API 配置**（更快的发布方式）：
@@ -704,10 +712,10 @@ WECHAT_APP_SECRET=你的AppSecret
 **多账号支持**：通过 `EXTEND.md` 管理多个微信公众号：
 
 ```bash
-mkdir -p .baoyu-skills/baoyu-post-to-wechat
+mkdir -p .baoyu-skills/wechat-post-editor
 ```
 
-创建 `.baoyu-skills/baoyu-post-to-wechat/EXTEND.md`：
+创建 `.baoyu-skills/wechat-post-editor/EXTEND.md`：
 
 ```yaml
 # 全局设置（所有账号共享）
