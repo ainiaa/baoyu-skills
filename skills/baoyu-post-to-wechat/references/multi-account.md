@@ -37,25 +37,27 @@ accounts:
 
 ## Per-Account vs Global Keys
 
-**Per-account** (also accepted globally as fallback): `default_publish_method`, `default_author`, `need_open_comment`, `only_fans_can_comment`, `app_id`, `app_secret`, `chrome_profile_path`, `remote_publish_host`, `remote_publish_user`, `remote_publish_port`, `remote_publish_identity_file`, `remote_publish_known_hosts_file`, `remote_publish_strict_host_key_checking`, `remote_publish_connect_timeout`, `remote_publish_proxy_jump`.
+**Per-account** (also accepted globally as fallback): `default_publish_method`, `default_author`, `need_open_comment`, `only_fans_can_comment`, `remote_publish_host`, `remote_publish_user`, `remote_publish_port`, `remote_publish_identity_file`, `remote_publish_known_hosts_file`, `remote_publish_strict_host_key_checking`, `remote_publish_connect_timeout`, `remote_publish_proxy_jump`.
 
 **Global-only** (always shared): `default_theme`, `default_color`.
 
 ## Account Selection (Step 0.5)
 
+The new-draft commands accept both `--account <alias>` and `--account=<alias>`. With multiple accounts, choose an alias when there is no unique default.
+
 Between Step 0 and Step 1:
 
 ```
-if no accounts block:
+if --account <alias> is supplied:
+    → require exactly one matching account
+elif no accounts block:
     → single-account mode (original behavior)
 elif accounts.length == 1:
     → auto-select the only account
-elif --account <alias> CLI arg:
-    → select matching account
 elif one account has default: true:
-    → pre-select, display: "Using account: <name> (--account to switch)"
+    → require a unique alias for the default and select it
 else:
-    → prompt user to choose from the list
+    → ask the user to choose, then pass the alias to the command
 ```
 
 ## Credential Resolution (API Method)
@@ -66,7 +68,7 @@ For the selected account with alias `{alias}`, try in this order (first hit wins
 2. Env vars `WECHAT_{ALIAS}_APP_ID` / `WECHAT_{ALIAS}_APP_SECRET` (alias uppercased, hyphens → underscores)
 3. `.baoyu-skills/.env` with the prefixed key `WECHAT_{ALIAS}_APP_ID`
 4. `~/.baoyu-skills/.env` with the prefixed key
-5. Fallback to unprefixed `WECHAT_APP_ID` / `WECHAT_APP_SECRET`
+5. For multiple accounts, an unprefixed pair is eligible only when its App ID matches an ID established by the selected account’s inline or alias-specific settings. A single account can use the unprefixed pair when no App ID is configured. A configured App ID must match in either mode.
 
 ### .env Multi-Account Example
 
@@ -82,21 +84,21 @@ WECHAT_AI_TOOLS_APP_SECRET=your_ai_tools_wechat_app_secret
 
 ## Chrome Profile (Browser Method)
 
-Each account gets an isolated Chrome profile:
+Set each account’s `name` to its exact, unique Official Account nickname. The browser checks the visible nickname on the WeChat home page before opening the editor. A missing or different nickname stops the command.
 
 | Source | Path |
 |--------|------|
 | Account `chrome_profile_path` in EXTEND.md | Use as-is |
 | Auto-generated from alias | `{shared_profile_parent}/wechat-{alias}/` |
-| Single-account fallback | Shared default profile |
+| Single-account fallback | Global `chrome_profile_path` or default profile |
 
 ## CLI `--account` Flag
 
-All publishing scripts accept `--account <alias>`:
+Use these three commands for configured accounts. The legacy `wechat-agent-browser.ts` entry uses an unbound session and rejects configured accounts and account flags.
 
 ```bash
 ${BUN_X} {baseDir}/scripts/wechat-api.ts <file> --theme default --account ai-tools
-${BUN_X} {baseDir}/scripts/wechat-article.ts --markdown <file> --theme default --account baoyu
+${BUN_X} {baseDir}/scripts/wechat-article.ts --markdown <file> --theme default --account baoyu --submit
 ${BUN_X} {baseDir}/scripts/wechat-browser.ts --markdown <file> --images ./photos/ --account baoyu
 ```
 
@@ -132,6 +134,7 @@ accounts:
 ```
 
 Account-level `remote_publish_*` values override top-level globals. CLI `--remote-*` flags override both.
+To use a fixed egress IP only as a fallback, keep the account's `default_publish_method` as `browser` and set its `remote_publish_*` keys. The Skill switches eligible new drafts by adding `--remote`, following the [method selection rules](../SKILL.md#step-2-select-publishing-method-and-configure).
 
 ### CLI Usage
 
@@ -148,3 +151,7 @@ ${BUN_X} {baseDir}/scripts/wechat-api.ts <file> --theme default --account baoyu 
 - Authentication is SSH key only. Passwords and `ssh-askpass` are not used.
 - Only the typed `remote_publish_*` keys are read; raw `ssh` / `scp` options are intentionally not supported.
 - The tunnel forwards raw TCP; TLS verification for `api.weixin.qq.com` is still performed end-to-end by the local process.
+
+Keep each account’s alias, name and credentials directly on that account entry. Nested metadata does not supply credentials. Conflicting `--account` values stop the command before it opens an editor or contacts the API.
+
+Account keys follow YAML quoting and spacing rules. If a higher-priority EXTEND.md exists but cannot be read, fix that file before proceeding. Lookup advances to the next location only for a missing file.

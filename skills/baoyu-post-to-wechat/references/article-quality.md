@@ -1,0 +1,19 @@
+# Article preparation and verification
+
+## Continue an existing series
+
+Find the user's actual previous articles, preferring an explicitly named example, then the same account's saved draft or published article, then the project's real article artifacts or prior task records. Inspect both the prose and the saved/rendered formatting; do not infer the visual style from Markdown or an unrelated article. Read enough of the reference to understand its opening, structure, voice, examples and ending. Extract the visual rules that matter: headings (alignment, color and decoration), body typography, quote and code blocks, captions, figures, tables and cover composition. Preserve the reference and identify it in the handoff.
+
+The user's current instructions take priority over the precedent. If there is no accessible series reference, continue independent preparation and clearly report the missing style reference; do not say the new article matches it. Ask for a reference only if matching is required and no accessible source establishes the style. A preview theme is not a substitute for comparing the final saved draft against that reference.
+
+## Review the finished draft
+
+Read the complete final article before syncing. Correct awkward, repetitive or ambiguous sentences, pronouns and transitions; check that the headline and summary reflect the body, examples remain internally consistent after revisions, and facts, dates, version and installation steps match available evidence. Explain technical terms where the intended audience needs it. Check that statements about readiness, test results and claims do not exceed the actual evidence. Preserve the author's meaning and disclose unresolved factual or editorial uncertainty. Review after the last substantive change, not just an early draft.
+
+Default to a cover plus relevant body illustrations for a newly authored article or a revision that calls for visuals, unless the user specifies otherwise. Choose the number and locations for the story; label conceptual illustrations as examples, and make sure diagram relationships, labels and captions agree with the text. Use a table when comparing small sets of facts improves comprehension; use a diagram for relationships or flows. Keep tables legible at mobile width. Use available image-generation tools or existing authorized assets; do not invent a generated asset, claim a missing image exists, or force decorative figures into an explicitly text-only or unchanged article. Record required image-generation prompts according to the chosen backend's instructions.
+
+## Check what was actually saved
+
+Before updating an existing draft, back up and read the specific existing article and its settings, and compare immediately before the write so concurrent edits are not overwritten. Preserve images, cover and crops, author, comments, originality and original author, creation-source label, collection and any other existing article settings. A public API draft update can remove editor-only settings even when the content and cover survive; without a documented, verified way to preserve all required settings, do not use it to update that draft. Do not create another draft merely because a save or verification timed out.
+
+After saving, read the same draft back. Compare its text, image count and order, cover and settings to the intended result and compare its rendered headings, quotations, code blocks and captions to the series reference. Check actual saved HTML (or a preview derived from it) at narrow and typical phone widths, including long code, URLs and tables, loaded images, clipping and overflow. Fix problems and verify again. A local pre-upload preview proves only the local rendition; a simulated viewport is not a WeChat mobile-device test. Report any unavailable or unverified check, rather than calling it passed.

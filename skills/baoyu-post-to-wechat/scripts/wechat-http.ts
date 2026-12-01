@@ -2,6 +2,17 @@ export interface WechatHttpInit {
   method?: string;
   headers?: Record<string, string>;
   body?: string | Buffer;
+  timeoutMs?: number;
+}
+
+export function requestTimeoutMs(init: WechatHttpInit): number {
+  const timeout = init.timeoutMs ?? 30_000;
+  if (!Number.isInteger(timeout) || timeout <= 0) throw new Error('WeChat request timeout must be a positive integer');
+  return timeout;
+}
+
+export function requestTimeoutError(method: string): Error {
+  return new Error(`WeChat request timed out${method.toUpperCase() === 'GET' ? '' : '; result may be unknown: check the existing draft before retrying'}`);
 }
 
 export interface WechatHttpResponse {
@@ -73,12 +84,23 @@ export const wechatHttp: WechatClient = async (url, init = {}) => {
   let body: BodyInit | undefined;
   if (init.body !== undefined) {
     body = Buffer.isBuffer(init.body)
-      ? new Uint8Array(init.body.buffer, init.body.byteOffset, init.body.byteLength)
+      ? Uint8Array.from(init.body)
       : init.body;
   }
 
-  const res = await fetch(url, { method, headers, body });
-  const buf = Buffer.from(await res.arrayBuffer());
+  const signal = AbortSignal.timeout(requestTimeoutMs(init));
+  let res: Response;
+  let buf: Buffer;
+  try {
+    res = await fetch(url, { method, headers, body, signal });
+    buf = Buffer.from(await res.arrayBuffer());
+  } catch (error) {
+    if (signal.aborted) throw requestTimeoutError(method);
+    if (method.toUpperCase() !== 'GET') {
+      throw new Error(`${error instanceof Error ? error.message : String(error)}; result may be unknown: check the existing draft before retrying`);
+    }
+    throw error;
+  }
 
   return {
     status: res.status,

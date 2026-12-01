@@ -1,3 +1,4 @@
+import { once } from 'node:events';
 import { spawn, type ChildProcessByStdio } from "node:child_process";
 import net from "node:net";
 import type { Readable } from "node:stream";
@@ -186,6 +187,7 @@ export async function startSshTunnel(
     stdio: ["ignore", "pipe", "pipe"],
   }) as ChildProcessByStdio<null, Readable, Readable>;
 
+  await once(child, 'spawn');
   const stderrChunks: string[] = [];
   child.stderr.on("data", (chunk: Buffer) => {
     stderrChunks.push(chunk.toString("utf-8"));

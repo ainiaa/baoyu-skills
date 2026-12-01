@@ -1,3 +1,4 @@
+import { parseFrontmatter, replaceMarkdownImagesWithPlaceholders } from './wechat-markdown.ts';
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -7,10 +8,8 @@ import {
   cleanSummaryText,
   extractSummaryFromBody,
   extractTitleFromMarkdown,
-  parseFrontmatter,
   preprocessMermaidInMarkdown,
   renderMarkdownDocument,
-  replaceMarkdownImagesWithPlaceholders,
   resolveColorToken,
   resolveContentImages,
   serializeFrontmatter,
@@ -61,12 +60,10 @@ export async function convertMarkdown(
   const { markdown: mermaidProcessedBody, images: mermaidImages } =
     await preprocessMermaidInMarkdown(body, {
       baseDir,
-      renderFn: renderMermaidToPng,
-      onError: (error, block) => {
+      renderFn: async (code, outputPath, options) => { await renderMermaidToPng(code, outputPath, options); },
+      onError: error => {
         const message = error instanceof Error ? error.message : String(error);
-        console.error(
-          `[md-to-wechat] mermaid render failed (${block.code.slice(0, 40).replace(/\s+/g, " ")}…): ${message}`,
-        );
+        throw new Error(`Mermaid diagram could not be rendered: ${message}`);
       },
     });
 

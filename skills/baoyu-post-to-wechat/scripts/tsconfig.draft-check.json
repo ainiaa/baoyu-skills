@@ -1,0 +1,22 @@
+{
+  "compilerOptions": {
+    "target": "ES2022",
+    "module": "NodeNext",
+    "moduleResolution": "NodeNext",
+    "types": ["node"],
+    "typeRoots": ["./node_modules/@types"],
+    "allowImportingTsExtensions": true,
+    "noEmit": true,
+    "skipLibCheck": true,
+    "strict": true
+  },
+  "files": [
+    "wechat-existing-draft.ts",
+    "wechat-existing-editor.ts",
+    "wechat-existing-ego.ts",
+    "wechat-existing-draft-cli.ts",
+    "wechat-draft-settings.ts",
+    "wechat-draft-settings-cli.ts",
+    "wechat-remote-draft.ts"
+  ]
+}

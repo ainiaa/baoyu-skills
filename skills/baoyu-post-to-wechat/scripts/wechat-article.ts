@@ -1,23 +1,27 @@
+import { sendQrToTelegram } from './wechat-login-qr.ts';
+import { articleTitleExpression, titleSelector } from './wechat-editor-title.ts';
+import { verifyHomeAccount, waitForNewEditor, emptyEditorExpression, assertNewEditorUrl } from './wechat-new-editor.ts';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
+import { runBunScript } from './wechat-bun.ts';
 import process from 'node:process';
 import { fileURLToPath } from 'node:url';
-import { launchChrome, tryConnectExisting, findExistingChromeDebugPort, getPageSession, waitForNewTab, clickElement, typeText, evaluate, sleep, getAccountProfileDir, type ChromeSession, type CdpConnection } from './cdp.ts';
-import { loadWechatExtendConfig, resolveAccount } from './wechat-extend-config.ts';
+import { connectChrome, clickElement, typeText, evaluate, sleep, resolveBrowserProfile, type ChromeSession, type CdpConnection } from './cdp.ts';
+import { browserAccountName, browserOptionValue, loadWechatExtendConfig, requireAccountAlias, resolveAccount } from './wechat-extend-config.ts';
 import { prepareWechatBodyImageUpload } from './wechat-image-processor.ts';
+import { parseFrontmatter } from './wechat-markdown.ts';
+import { applyDeclarations, verifySavedDeclarations, resolveDeclarations } from './wechat-declarations.ts';
+import { type ArticleDetails, assertArticleFiles, assertArticleHasContent, openArticleHome, readArticle, verifySavedArticle, saveIfRequested, insertArticleHtml, verifyArticleText } from './wechat-article-safety.ts';
+import { type ArticleImage as ImageInfo, prepareArticleImages, htmlMetadata } from './wechat-html-images.ts';
+import { clickDraftSaveButton } from './wechat-draft-save.ts';
 
 const WECHAT_URL = 'https://mp.weixin.qq.com/';
 const BODY_EDITOR_SELECTOR = '.rich_media_content .ProseMirror';
 
-interface ImageInfo {
-  placeholder: string;
-  localPath: string;
-  originalPath: string;
-}
-
 interface ArticleOptions {
+  accountName?: string;
   title: string;
   content?: string;
   htmlFile?: string;
@@ -32,95 +36,9 @@ interface ArticleOptions {
   submit?: boolean;
   profileDir?: string;
   cdpPort?: number;
-}
-
-async function sendQrToTelegram(session: ChromeSession): Promise<void> {
-  const botToken = process.env.TELEGRAM_BOT_TOKEN;
-  const chatId = process.env.TELEGRAM_CHAT_ID;
-  if (!botToken || !chatId) return;
-
-  // Wait for QR to render before extracting
-  await sleep(2000);
-
-  try {
-    // Try to extract QR image from DOM first (avoids full-page screenshot noise)
-    const domResult = await session.cdp.send<{ result: { value: string } }>('Runtime.evaluate', {
-      expression: `
-        (function() {
-          const selectors = [
-            '.login__type__container__scan img',
-            '.login_img img',
-            '#login_container img',
-            '.qrcode img',
-            'img[src*="qrcode"]',
-            'img[src*="login"]',
-          ];
-          for (const sel of selectors) {
-            const el = document.querySelector(sel);
-            if (el?.src && !el.src.startsWith('data:,')) return el.src.startsWith('data:') ? el.src : 'url:' + el.src;
-          }
-          const canvas = document.querySelector('canvas');
-          if (canvas) try { return canvas.toDataURL('image/png'); } catch {}
-          return '';
-        })()
-      `,
-      returnByValue: true,
-    }, { sessionId: session.sessionId });
-
-    const raw = (domResult.result.value as string) ?? '';
-    let imgBuffer: Buffer;
-
-    if (raw.startsWith('data:image')) {
-      imgBuffer = Buffer.from(raw.split(',')[1] ?? '', 'base64');
-    } else if (raw.startsWith('url:')) {
-      // Fetch inside Chrome to carry WeChat session cookies
-      const imgUrl = raw.slice(4);
-      const inBrowserFetch = await session.cdp.send<{ result: { value: string } }>('Runtime.evaluate', {
-        expression: `
-          (async () => {
-            const resp = await fetch(${JSON.stringify(imgUrl)}, { credentials: 'include' });
-            const buf = await resp.arrayBuffer();
-            const bytes = new Uint8Array(buf);
-            let b = '';
-            for (let i = 0; i < bytes.length; i++) b += String.fromCharCode(bytes[i]);
-            return btoa(b);
-          })()
-        `,
-        returnByValue: true,
-        awaitPromise: true,
-      }, { sessionId: session.sessionId });
-      imgBuffer = Buffer.from((inBrowserFetch.result.value as string) ?? '', 'base64');
-    } else {
-      // Fallback: viewport screenshot (smaller than full-page; QR is usually in viewport)
-      const screenshotResp = await session.cdp.send<{ data: string }>(
-        'Page.captureScreenshot', { format: 'png', captureBeyondViewport: false }, { sessionId: session.sessionId }
-      );
-      imgBuffer = Buffer.from(screenshotResp.data ?? '', 'base64');
-    }
-
-    const boundary = `tgboundary${Date.now()}`;
-    const parts: Buffer[] = [
-      Buffer.from(`--${boundary}\r\nContent-Disposition: form-data; name="chat_id"\r\n\r\n${chatId}\r\n`),
-      Buffer.from(`--${boundary}\r\nContent-Disposition: form-data; name="caption"\r\n\r\nWeChat QR code — please scan to log in\r\n`),
-      Buffer.from(`--${boundary}\r\nContent-Disposition: form-data; name="photo"; filename="qr.png"\r\nContent-Type: image/png\r\n\r\n`),
-      imgBuffer,
-      Buffer.from(`\r\n--${boundary}--\r\n`),
-    ];
-    const tgResp = await fetch(`https://api.telegram.org/bot${botToken}/sendPhoto`, {
-      method: 'POST',
-      headers: { 'Content-Type': `multipart/form-data; boundary=${boundary}` },
-      body: Buffer.concat(parts),
-      signal: AbortSignal.timeout(10_000),
-    });
-    const tgJson = await tgResp.json() as { ok: boolean; description?: string };
-    if (tgJson.ok) {
-      console.log('[wechat] QR code sent to Telegram.');
-    } else {
-      console.error('[wechat] Telegram send failed:', tgJson.description);
-    }
-  } catch (err) {
-    console.error('[wechat] Failed to send QR to Telegram:', err);
-  }
+  original?: boolean;
+  contentSource?: string;
+  collection?: string | null;
 }
 
 async function waitForLogin(session: ChromeSession, timeoutMs = 120_000): Promise<boolean> {
@@ -187,7 +105,7 @@ async function copyImageToClipboard(imagePath: string): Promise<void> {
   const __filename = fileURLToPath(import.meta.url);
   const __dirname = path.dirname(__filename);
   const copyScript = path.join(__dirname, './copy-to-clipboard.ts');
-  const result = spawnSync('npx', ['-y', 'bun', copyScript, 'image', imagePath], { stdio: 'inherit' });
+  const result = runBunScript([copyScript, 'image', imagePath], { stdio: 'inherit' });
   if (result.status !== 0) throw new Error(`Failed to copy image: ${imagePath}`);
 }
 
@@ -301,73 +219,16 @@ async function insertHtmlIntoEditorFromFile(
   session: ChromeSession,
   htmlFilePath: string,
   contentImages: ImageInfo[] = [],
-): Promise<void> {
+  preparedHtml?: string,
+) {
   const absolutePath = path.isAbsolute(htmlFilePath) ? htmlFilePath : path.resolve(process.cwd(), htmlFilePath);
-  const html = fs.readFileSync(absolutePath, 'utf8');
-  const replacements = contentImages.map(img => ({ placeholder: img.placeholder, localPath: img.localPath }));
-
-  const result = await session.cdp.send<{ result: { value: string } }>('Runtime.evaluate', {
-    expression: `
-      (function() {
-        const editor = document.querySelector(${JSON.stringify(BODY_EDITOR_SELECTOR)});
-        if (!editor) return JSON.stringify({ ok: false, reason: 'editor-missing' });
-
-        const template = document.createElement('template');
-        template.innerHTML = ${JSON.stringify(html)};
-        const replacements = ${JSON.stringify(replacements)};
-
-        for (const img of Array.from(template.content.querySelectorAll('img'))) {
-          const src = img.getAttribute('src') || '';
-          const localPath = img.getAttribute('data-local-path') || '';
-          const replacement = replacements.find((item) => item.placeholder === src || item.localPath === localPath);
-          if (replacement) {
-            img.replaceWith(document.createTextNode(replacement.placeholder));
-          }
-        }
-
-        const output = template.content.querySelector('#output');
-        const wrapper = document.createElement('div');
-        if (output) {
-          wrapper.innerHTML = output.innerHTML;
-        } else {
-          wrapper.appendChild(template.content.cloneNode(true));
-        }
-
-        editor.focus();
-        const selection = window.getSelection();
-        const range = document.createRange();
-        range.selectNodeContents(editor);
-        range.deleteContents();
-        range.collapse(true);
-        selection.removeAllRanges();
-        selection.addRange(range);
-
-        const inserted = document.execCommand('insertHTML', false, wrapper.innerHTML);
-        editor.dispatchEvent(new InputEvent('input', {
-          bubbles: true,
-          inputType: 'insertHTML',
-          data: wrapper.innerText || ''
-        }));
-
-        return JSON.stringify({
-          ok: inserted || (editor.innerText || '').trim().length > 0,
-          textLength: (editor.innerText || '').trim().length
-        });
-      })()
-    `,
-    returnByValue: true,
-  }, { sessionId: session.sessionId });
-
-  const parsed = JSON.parse(result.result.value || '{}') as { ok?: boolean; reason?: string; textLength?: number };
-  if (!parsed.ok) {
-    throw new Error(`Failed to insert HTML into body editor${parsed.reason ? `: ${parsed.reason}` : ''}`);
-  }
+  return insertArticleHtml(session, preparedHtml ?? fs.readFileSync(absolutePath, 'utf8'), contentImages);
 }
 
 async function verifyTitleUnchangedBeforeSave(session: ChromeSession, expectedTitle: string): Promise<void> {
   if (!expectedTitle) return;
 
-  const actualTitle = await evaluate<string>(session, `document.querySelector('#title')?.value || ''`);
+  const actualTitle = await evaluate<string>(session, articleTitleExpression());
   if (actualTitle !== expectedTitle) {
     throw new Error(`Title was modified during paste. Expected: "${expectedTitle}", got: "${actualTitle}"`);
   }
@@ -396,7 +257,7 @@ async function prepareEditorPasteTarget(
       const selectionInEditor = !!selection && selection.rangeCount > 0 && !!selection.anchorNode && editor.contains(selection.anchorNode);
       const focusInEditor = !!active && (active === editor || editor.contains(active));
       const activeIsUnsafeInput = !!active && (
-        active.matches?.('#title, #author, #js_description') ||
+        active.closest?.('#title, .title-editor__input, #author, #js_description') ||
         ((active.tagName === 'INPUT' || active.tagName === 'TEXTAREA') && !editor.contains(active))
       );
       if (activeIsUnsafeInput) return false;
@@ -435,12 +296,12 @@ async function parseMarkdownWithPlaceholders(
   const __filename = fileURLToPath(import.meta.url);
   const __dirname = path.dirname(__filename);
   const mdToWechatScript = path.join(__dirname, 'md-to-wechat.ts');
-  const args = ['-y', 'bun', mdToWechatScript, markdownPath];
+  const args = [mdToWechatScript, markdownPath];
   if (theme) args.push('--theme', theme);
   if (color) args.push('--color', color);
   if (!citeStatus) args.push('--no-cite');
 
-  const result = spawnSync('npx', args, { stdio: ['inherit', 'pipe', 'pipe'] });
+  const result = runBunScript(args, { stdio: ['inherit', 'pipe', 'pipe'] });
   if (result.status !== 0) {
     const stderr = result.stderr?.toString() || '';
     throw new Error(`Failed to parse markdown: ${stderr}`);
@@ -450,72 +311,14 @@ async function parseMarkdownWithPlaceholders(
   return JSON.parse(output);
 }
 
-function parseHtmlMeta(htmlPath: string): { title: string; author: string; summary: string; contentImages: ImageInfo[] } {
+function parseHtmlMeta(htmlPath: string) {
   const content = fs.readFileSync(htmlPath, 'utf-8');
 
-  let title = '';
-  const titleMatch = content.match(/<title>([^<]+)<\/title>/i);
-  if (titleMatch) title = titleMatch[1]!;
-
-  let author = '';
-  const authorMatch = content.match(/<meta\s+name=["']author["']\s+content=["']([^"']+)["']/i)
-    || content.match(/<meta\s+content=["']([^"']+)["']\s+name=["']author["']/i);
-  if (authorMatch) author = authorMatch[1]!;
-
-  let summary = '';
-  const descMatch = content.match(/<meta\s+name=["']description["']\s+content=["']([^"']+)["']/i)
-    || content.match(/<meta\s+content=["']([^"']+)["']\s+name=["']description["']/i);
-  if (descMatch) summary = descMatch[1]!;
-
-  if (!summary) {
-    const firstPMatch = content.match(/<p[^>]*>([^<]+)<\/p>/i);
-    if (firstPMatch) {
-      const text = firstPMatch[1]!.replace(/<[^>]+>/g, '').trim();
-      if (text.length > 20) {
-        summary = text.length > 120 ? text.slice(0, 117) + '...' : text;
-      }
-    }
-  }
-
   const mdPath = htmlPath.replace(/\.html$/i, '.md');
-  if (fs.existsSync(mdPath)) {
-    const mdContent = fs.readFileSync(mdPath, 'utf-8');
-    const fmMatch = mdContent.match(/^---\r?\n([\s\S]*?)\r?\n---/);
-    if (fmMatch) {
-      const lines = fmMatch[1]!.split('\n');
-      for (const line of lines) {
-        const colonIdx = line.indexOf(':');
-        if (colonIdx > 0) {
-          const key = line.slice(0, colonIdx).trim();
-          let value = line.slice(colonIdx + 1).trim();
-          if ((value.startsWith('"') && value.endsWith('"')) || (value.startsWith("'") && value.endsWith("'"))) {
-            value = value.slice(1, -1);
-          }
-          if (key === 'title' && !title) title = value;
-          if (key === 'author' && !author) author = value;
-          if ((key === 'description' || key === 'summary') && !summary) summary = value;
-        }
-      }
-    }
-  }
-
-  const contentImages: ImageInfo[] = [];
-  const imgRegex = /<img[^>]*\ssrc=["']([^"']+)["'][^>]*>/gi;
-  const matches = [...content.matchAll(imgRegex)];
-  for (const match of matches) {
-    const [fullTag, src] = match;
-    if (!src || src.startsWith('http')) continue;
-    const localPathMatch = fullTag.match(/data-local-path=["']([^"']+)["']/);
-    if (localPathMatch) {
-      contentImages.push({
-        placeholder: src,
-        localPath: localPathMatch[1]!,
-        originalPath: src,
-      });
-    }
-  }
-
-  return { title, author, summary, contentImages };
+  const companion = mdPath !== htmlPath && fs.existsSync(mdPath)
+    ? parseFrontmatter(fs.readFileSync(mdPath, 'utf8')).frontmatter : {};
+  const { title, author, summary, fallbackSummary } = htmlMetadata(content, companion);
+  return { title, author, summary: summary || fallbackSummary };
 }
 
 async function selectAndReplacePlaceholder(session: ChromeSession, placeholder: string): Promise<boolean> {
@@ -538,7 +341,7 @@ async function selectAndReplacePlaceholder(session: ChromeSession, placeholder: 
             const afterIdx = idx + placeholder.length;
             const charAfter = text[afterIdx];
             // Exact match if next char is not a digit
-            if (charAfter === undefined || !/\\d/.test(charAfter)) {
+            if (!/\\d$/.test(placeholder) || charAfter === undefined || !/\\d/.test(charAfter)) {
               node.parentElement.scrollIntoView({ behavior: 'smooth', block: 'center' });
               editor.focus();
 
@@ -771,8 +574,6 @@ async function uploadImageThroughFileInput(session: ChromeSession, imagePath: st
 interface DraftSaveStatus {
   appmsgid: string;
   isLoading: boolean;
-  submitText: string;
-  url: string;
   messages: string[];
 }
 
@@ -789,8 +590,6 @@ async function getDraftSaveStatus(session: ChromeSession): Promise<DraftSaveStat
       return JSON.stringify({
         appmsgid,
         isLoading: !!submit?.classList.contains('btn_loading') || !!button?.disabled,
-        submitText: (submit?.innerText || '').trim(),
-        url,
         messages
       });
     })()
@@ -800,28 +599,30 @@ async function getDraftSaveStatus(session: ChromeSession): Promise<DraftSaveStat
 
 async function waitForDraftSaved(session: ChromeSession, timeoutMs = 60_000): Promise<string> {
   const start = Date.now();
-  let lastStatus: DraftSaveStatus | null = null;
 
   while (Date.now() - start < timeoutMs) {
-    lastStatus = await getDraftSaveStatus(session);
-    if (lastStatus.appmsgid && !lastStatus.isLoading) return lastStatus.appmsgid;
-
+    const lastStatus = await getDraftSaveStatus(session);
     const relevantFailure = lastStatus.messages.find((message) => /保存.*失败|草稿.*失败|save.*fail/i.test(message));
-    if (relevantFailure) throw new Error(`Draft save failed: ${relevantFailure}`);
+    if (relevantFailure) throw new Error('Draft save failed in the editor');
 
+    if (lastStatus.appmsgid && !lastStatus.isLoading) return lastStatus.appmsgid;
     await sleep(1000);
   }
 
-  throw new Error(`Draft save did not complete${lastStatus ? `: ${JSON.stringify(lastStatus)}` : ''}`);
+  throw new Error('Draft save did not complete before timeout');
 }
 
 export async function postArticle(options: ArticleOptions): Promise<void> {
+  const declarations = resolveDeclarations(options);
   const { title, content, htmlFile, markdownFile, theme, color, citeStatus = true, author, summary, images = [], submit = false, profileDir, cdpPort } = options;
   let { contentImages = [] } = options;
   let effectiveTitle = title || '';
   let effectiveAuthor = author || '';
   let effectiveSummary = summary || '';
   let effectiveHtmlFile = htmlFile;
+  let preparedHtml: string | undefined;
+  let expectedBody: { text: string; details: ArticleDetails } | undefined;
+  assertArticleFiles(markdownFile ? undefined : htmlFile, !markdownFile && !htmlFile && content ? images : []);
 
   if (markdownFile) {
     console.log(`[wechat] Parsing markdown: ${markdownFile}`);
@@ -842,9 +643,9 @@ export async function postArticle(options: ArticleOptions): Promise<void> {
     effectiveAuthor = effectiveAuthor || meta.author;
     effectiveSummary = effectiveSummary || meta.summary;
     effectiveHtmlFile = htmlFile;
-    if (meta.contentImages.length > 0) {
-      contentImages = meta.contentImages;
-    }
+    const prepared = prepareArticleImages(fs.readFileSync(htmlFile, 'utf8'), htmlFile, contentImages);
+    preparedHtml = prepared.html;
+    contentImages = prepared.images;
     console.log(`[wechat] Title: ${effectiveTitle || '(empty)'}`);
     console.log(`[wechat] Author: ${effectiveAuthor || '(empty)'}`);
     console.log(`[wechat] Summary: ${effectiveSummary || '(empty)'}`);
@@ -853,65 +654,16 @@ export async function postArticle(options: ArticleOptions): Promise<void> {
 
   if (effectiveTitle && effectiveTitle.length > 64) throw new Error(`Title too long: ${effectiveTitle.length} chars (max 64)`);
   if (!content && !effectiveHtmlFile) throw new Error('Either --content, --html, or --markdown is required');
+  assertArticleFiles(effectiveHtmlFile, contentImages.map(image => image.localPath));
 
-  let cdp: CdpConnection;
-  let chrome: ReturnType<typeof import('node:child_process').spawn> | null = null;
-
-  // Try connecting to existing Chrome: explicit port > auto-detect > launch new
-  const portToTry = cdpPort ?? await findExistingChromeDebugPort(profileDir);
-  if (portToTry) {
-    const existing = await tryConnectExisting(portToTry);
-    if (existing) {
-      console.log(`[cdp] Connected to existing Chrome on port ${portToTry}`);
-      cdp = existing;
-    } else {
-      console.log(`[cdp] Port ${portToTry} not available, launching new Chrome...`);
-      const launched = await launchChrome(WECHAT_URL, profileDir);
-      cdp = launched.cdp;
-      chrome = launched.chrome;
-    }
-  } else {
-    const launched = await launchChrome(WECHAT_URL, profileDir);
-    cdp = launched.cdp;
-    chrome = launched.chrome;
-  }
+  const { cdp } = await connectChrome(WECHAT_URL, { profileDir, cdpPort });
 
   try {
     console.log('[wechat] Waiting for page load...');
     await sleep(3000);
 
-    let session: ChromeSession;
-    if (!chrome) {
-      // Reusing existing Chrome: find an already-logged-in tab (has token in URL)
-      const allTargets = await cdp.send<{ targetInfos: Array<{ targetId: string; url: string; type: string }> }>('Target.getTargets');
-      const loggedInTab = allTargets.targetInfos.find(t => t.type === 'page' && t.url.includes('mp.weixin.qq.com') && t.url.includes('token='));
-      const wechatTab = loggedInTab || allTargets.targetInfos.find(t => t.type === 'page' && t.url.includes('mp.weixin.qq.com'));
-
-      if (wechatTab) {
-        console.log(`[wechat] Reusing existing tab: ${wechatTab.url.substring(0, 80)}...`);
-        const { sessionId: reuseSid } = await cdp.send<{ sessionId: string }>('Target.attachToTarget', { targetId: wechatTab.targetId, flatten: true });
-        await cdp.send('Page.enable', {}, { sessionId: reuseSid });
-        await cdp.send('Runtime.enable', {}, { sessionId: reuseSid });
-        await cdp.send('DOM.enable', {}, { sessionId: reuseSid });
-        session = { cdp, sessionId: reuseSid, targetId: wechatTab.targetId };
-
-        // Navigate to home if not already there
-        const currentUrl = await evaluate<string>(session, 'window.location.href');
-        if (!currentUrl.includes('/cgi-bin/home')) {
-          console.log('[wechat] Navigating to home...');
-          await evaluate(session, `window.location.href = '${WECHAT_URL}cgi-bin/home?t=home/index'`);
-          await sleep(5000);
-        }
-      } else {
-        // No WeChat tab found, create one
-        console.log('[wechat] No WeChat tab found, opening...');
-        await cdp.send('Target.createTarget', { url: WECHAT_URL });
-        await sleep(5000);
-        session = await getPageSession(cdp, 'mp.weixin.qq.com');
-      }
-    } else {
-      session = await getPageSession(cdp, 'mp.weixin.qq.com');
-    }
+    let session = await openArticleHome(cdp, WECHAT_URL);
+    await sleep(5000);
 
     const url = await evaluate<string>(session, 'window.location.href');
     if (!url.includes('/cgi-bin/')) {
@@ -926,6 +678,7 @@ export async function postArticle(options: ArticleOptions): Promise<void> {
     // Wait for menu to be ready
     const menuReady = await waitForElement(session, '.new-creation__menu', 40_000);
     if (!menuReady) throw new Error('Home page menu did not load');
+    await verifyHomeAccount(options.accountName, expression => evaluate(session, expression));
 
     const targets = await cdp.send<{ targetInfos: Array<{ targetId: string; url: string; type: string }> }>('Target.getTargets');
     const initialIds = new Set(targets.targetInfos.map(t => t.targetId));
@@ -933,7 +686,7 @@ export async function postArticle(options: ArticleOptions): Promise<void> {
     await clickMenuByText(session, '文章');
     await sleep(3000);
 
-    const editorTargetId = await waitForNewTab(cdp, initialIds, 'mp.weixin.qq.com');
+    const editorTargetId = await waitForNewEditor(cdp, initialIds, session.targetId, 'article');
     console.log('[wechat] Editor tab opened.');
 
     const { sessionId } = await cdp.send<{ sessionId: string }>('Target.attachToTarget', { targetId: editorTargetId, flatten: true });
@@ -945,14 +698,16 @@ export async function postArticle(options: ArticleOptions): Promise<void> {
 
     // Wait for editor elements to fully load
     console.log('[wechat] Waiting for editor to load...');
-    const editorLoaded = await waitForElement(session, '#title', 30_000);
-    if (!editorLoaded) throw new Error('Editor did not load (#title not found)');
+    const editorLoaded = await waitForElement(session, titleSelector, 30_000);
+    if (!editorLoaded) throw new Error('Editor title did not load');
     await waitForElement(session, BODY_EDITOR_SELECTOR, 15_000);
     await sleep(2000);
 
+    assertNewEditorUrl(await evaluate<string>(session, 'location.href'), 'article');
+    if (await evaluate<boolean>(session, emptyEditorExpression('article')) !== true) throw new Error('Expected an empty new article');
     if (effectiveTitle) {
       console.log('[wechat] Filling title...');
-      await evaluate(session, `(function() { const el = document.querySelector('#title'); el.focus(); el.value = ${JSON.stringify(effectiveTitle)}; el.dispatchEvent(new Event('input', { bubbles: true })); el.dispatchEvent(new Event('change', { bubbles: true })); })()`);
+      await evaluate(session, articleTitleExpression(effectiveTitle));
     }
 
     if (effectiveAuthor) {
@@ -962,14 +717,7 @@ export async function postArticle(options: ArticleOptions): Promise<void> {
 
     await sleep(500);
 
-    if (effectiveTitle) {
-      const actualTitle = await evaluate<string>(session, `document.querySelector('#title')?.value || ''`);
-      if (actualTitle === effectiveTitle) {
-        console.log('[wechat] Title verified OK.');
-      } else {
-        console.warn(`[wechat] Title verification failed. Expected: "${effectiveTitle}", got: "${actualTitle}"`);
-      }
-    }
+    await verifyTitleUnchangedBeforeSave(session, effectiveTitle);
 
     console.log('[wechat] Clicking on editor...');
     await clickElement(session, BODY_EDITOR_SELECTOR);
@@ -982,8 +730,10 @@ export async function postArticle(options: ArticleOptions): Promise<void> {
     if (effectiveHtmlFile && fs.existsSync(effectiveHtmlFile)) {
       console.log(`[wechat] Inserting HTML content from: ${effectiveHtmlFile}`);
       await prepareEditorPasteTarget(session, 'body content paste', { clickEditor: true });
-      await insertHtmlIntoEditorFromFile(session, effectiveHtmlFile, contentImages);
+      const expected = await insertHtmlIntoEditorFromFile(session, effectiveHtmlFile, contentImages, preparedHtml);
       await sleep(3000);
+      await verifyArticleText(session, expected.inserted, expected.insertedDetails);
+      expectedBody = { text: expected.final, details: expected.finalDetails };
       await verifyTitleUnchangedBeforeSave(session, effectiveTitle);
 
       const editorHasContent = await evaluate<boolean>(session, `
@@ -991,13 +741,13 @@ export async function postArticle(options: ArticleOptions): Promise<void> {
           const editor = document.querySelector(${JSON.stringify(BODY_EDITOR_SELECTOR)});
           if (!editor) return false;
           const text = editor.innerText?.trim() || '';
-          return text.length > 0;
+          return text.length > 0 || !!editor.querySelector('img');
         })()
       `);
       if (editorHasContent) {
         console.log('[wechat] Body content verified OK.');
       } else {
-        console.warn('[wechat] Body content verification failed: editor appears empty after paste.');
+        throw new Error('Body content verification failed: editor appears empty after paste.');
       }
 
       if (contentImages.length > 0) {
@@ -1008,8 +758,7 @@ export async function postArticle(options: ArticleOptions): Promise<void> {
 
           const found = await selectAndReplacePlaceholder(session, img.placeholder);
           if (!found) {
-            console.warn(`[wechat] Placeholder not found: ${img.placeholder}`);
-            continue;
+            throw new Error(`Image placeholder not found: ${img.placeholder}`);
           }
 
           await sleep(500);
@@ -1029,32 +778,31 @@ export async function postArticle(options: ArticleOptions): Promise<void> {
       }
     } else if (content) {
       for (const img of images) {
-        if (fs.existsSync(img)) {
-          console.log(`[wechat] Uploading image: ${img}`);
-          await prepareEditorPasteTarget(session, 'leading image upload');
-          await uploadImageThroughFileInput(session, img);
-          await sleep(1000);
-          await removeExtraEmptyLineAfterImage(session);
-        }
+        console.log(`[wechat] Uploading image: ${img}`);
+        await prepareEditorPasteTarget(session, 'leading image upload');
+        await uploadImageThroughFileInput(session, img);
+        await sleep(1000);
+        await removeExtraEmptyLineAfterImage(session);
       }
 
       console.log('[wechat] Typing content...');
       await prepareEditorPasteTarget(session, 'content typing');
       await typeText(session, content);
       await sleep(1000);
+      expectedBody = { text: content.replace(/\r?\n/g, ''), details: { images: images.length, code: [], links: [] } };
 
       const editorHasContent = await evaluate<boolean>(session, `
         (function() {
           const editor = document.querySelector(${JSON.stringify(BODY_EDITOR_SELECTOR)});
           if (!editor) return false;
           const text = editor.innerText?.trim() || '';
-          return text.length > 0;
+          return text.length > 0 || !!editor.querySelector('img');
         })()
       `);
       if (editorHasContent) {
         console.log('[wechat] Body content verified OK.');
       } else {
-        console.warn('[wechat] Body content verification failed: editor appears empty after typing.');
+        throw new Error('Body content verification failed: editor appears empty after typing.');
       }
     }
 
@@ -1078,18 +826,36 @@ export async function postArticle(options: ArticleOptions): Promise<void> {
       if (actualSummary === effectiveSummary) {
         console.log('[wechat] Summary verified OK.');
       } else {
-        console.warn(`[wechat] Summary verification failed. Expected: "${effectiveSummary}", got: "${actualSummary}"`);
+        throw new Error(`Summary verification failed. Expected: "${effectiveSummary}", got: "${actualSummary}"`);
       }
     }
 
     await verifyTitleUnchangedBeforeSave(session, effectiveTitle);
 
-    console.log('[wechat] Saving as draft...');
-    await evaluate(session, `document.querySelector('#js_submit button').click()`);
-    const appmsgid = await waitForDraftSaved(session);
-    console.log(`[wechat] Draft saved successfully! appmsgid: ${appmsgid}`);
+    await applyDeclarations(session, { ...declarations, author: effectiveAuthor });
+    if (!expectedBody) throw new Error('Cannot verify article body against its input');
+    await verifyArticleText(session, expectedBody.text, expectedBody.details);
+    const beforeSave = await readArticle(session);
+    assertArticleHasContent(beforeSave, effectiveAuthor);
+
+    const appmsgid = await saveIfRequested(submit, async () => {
+      console.log('[wechat] Saving as draft...');
+      if (await evaluate<boolean>(session, clickDraftSaveButton()) !== true) {
+        throw new Error('Cannot identify the draft save button');
+      }
+      const savedId = await waitForDraftSaved(session);
+      await verifySavedDeclarations(session, { ...declarations, author: effectiveAuthor }, savedId);
+      await verifySavedArticle(beforeSave, () => readArticle(session));
+      await verifyArticleText(session, expectedBody!.text, expectedBody!.details);
+      return savedId;
+    });
+    if (appmsgid) console.log(`[wechat] Draft saved successfully! appmsgid: ${appmsgid}`);
+    else console.log('[wechat] Editor prepared; no draft save was requested.');
 
     console.log('[wechat] Done. Browser window left open.');
+  } catch (error) {
+    console.error('[wechat] Upload interrupted. The browser was left open; check the editor/draft before retrying to avoid duplicate drafts.');
+    throw error;
   } finally {
     cdp.close();
   }
@@ -1116,6 +882,11 @@ Options:
   --profile <dir>    Chrome profile directory
   --account <alias>  Select account by alias (for multi-account setups)
   --cdp-port <port>  Connect to existing Chrome debug port instead of launching new instance
+  --original         Declare text originality (browser article mode)
+  --no-original      Do not declare originality (overrides account default)
+  --content-source <text>  Creation-source label, e.g. "内容由AI生成"; "none" clears it
+  --collection <name>  Select one existing collection by exact name
+  --no-collection     Clear the collection (overrides account default)
 
 Examples:
   npx -y bun wechat-article.ts --markdown article.md
@@ -1151,40 +922,61 @@ async function main(): Promise<void> {
   let profileDir: string | undefined;
   let cdpPort: number | undefined;
   let accountAlias: string | undefined;
+  let original: boolean | undefined;
+  let contentSource: string | undefined;
+  let collection: string | null | undefined;
 
   for (let i = 0; i < args.length; i++) {
     const arg = args[i]!;
-    if (arg === '--title' && args[i + 1]) title = args[++i];
-    else if (arg === '--content' && args[i + 1]) content = args[++i];
-    else if (arg === '--html' && args[i + 1]) htmlFile = args[++i];
-    else if (arg === '--markdown' && args[i + 1]) markdownFile = args[++i];
-    else if (arg === '--theme' && args[i + 1]) theme = args[++i];
-    else if (arg === '--color' && args[i + 1]) color = args[++i];
+    const value = () => browserOptionValue(arg, args[++i]);
+    if (arg === '--title') title = value();
+    else if (arg === '--content') content = value();
+    else if (arg === '--html') htmlFile = value();
+    else if (arg === '--markdown') markdownFile = value();
+    else if (arg === '--theme') theme = value();
+    else if (arg === '--color') color = value();
     else if (arg === '--cite') citeStatus = true;
     else if (arg === '--no-cite') citeStatus = false;
-    else if (arg === '--author' && args[i + 1]) author = args[++i];
-    else if (arg === '--summary' && args[i + 1]) summary = args[++i];
-    else if (arg === '--image' && args[i + 1]) images.push(args[++i]!);
+    else if (arg === '--author') author = value();
+    else if (arg === '--summary') summary = value();
+    else if (arg === '--image') images.push(value());
     else if (arg === '--submit') submit = true;
-    else if (arg === '--profile' && args[i + 1]) profileDir = args[++i];
-    else if (arg === '--account' && args[i + 1]) accountAlias = args[++i];
-    else if (arg === '--cdp-port' && args[i + 1]) cdpPort = parseInt(args[++i]!, 10);
+    else if (arg === '--profile') profileDir = value();
+    else if (arg === '--account' || arg.startsWith('--account=')) accountAlias = requireAccountAlias(arg === '--account' ? value() : arg.slice("--account=".length), accountAlias);
+    else if (arg === '--cdp-port') {
+      if (!args[i + 1] || !/^\d+$/.test(args[i + 1]!)) throw new Error('--cdp-port requires an integer from 1 to 65535');
+      cdpPort = Number(value());
+    }
+    else if (arg === '--original') original = true;
+    else if (arg === '--no-original') original = false;
+    else if (arg === '--content-source') {
+      contentSource = value();
+    } else if (arg === '--collection') {
+      collection = value();
+    } else if (arg === '--no-collection') {
+      collection = null;
+    } else throw new Error("Unknown browser option: " + arg);
   }
 
   const extConfig = loadWechatExtendConfig();
   const resolved = resolveAccount(extConfig, accountAlias);
   if (resolved.name) console.log(`[wechat] Account: ${resolved.name} (${resolved.alias})`);
 
-  if (!author && resolved.default_author) author = resolved.default_author;
-
-  if (!profileDir && resolved.alias) {
-    profileDir = resolved.chrome_profile_path || getAccountProfileDir(resolved.alias);
+  profileDir = resolveBrowserProfile(resolved, profileDir);
+  if (images.length && (htmlFile || markdownFile)) throw new Error('--image requires plain --content');
+  if ([content, htmlFile, markdownFile].filter(Boolean).length > 1) throw new Error('Choose one of --content, --html or --markdown');
+  const metadata = markdownFile || (htmlFile && /\.html$/i.test(htmlFile) ? htmlFile.replace(/\.html$/i, '.md') : undefined);
+  const frontmatter = metadata && fs.existsSync(metadata) ? parseFrontmatter(fs.readFileSync(metadata, 'utf8')).frontmatter : {};
+  if (frontmatter.sourceUrl || frontmatter.contentSourceUrl || frontmatter.content_source_url) {
+    throw new Error('Browser article mode cannot set 阅读原文 (source URL). Use an eligible API route or set the link in the editor.');
   }
+  if (!author) author = (htmlFile ? parseHtmlMeta(htmlFile).author : frontmatter.author) || resolved.default_author;
+  const declarations = resolveDeclarations({ original, contentSource, collection }, frontmatter, resolved);
 
   if (!markdownFile && !htmlFile && !title) { console.error('Error: --title is required (or use --markdown/--html)'); process.exit(1); }
   if (!markdownFile && !htmlFile && !content) { console.error('Error: --content, --html, or --markdown is required'); process.exit(1); }
 
-  await postArticle({ title: title || '', content, htmlFile, markdownFile, theme, color, citeStatus, author, summary, images, submit, profileDir, cdpPort });
+  await postArticle({ accountName: browserAccountName(extConfig, resolved), title: title || '', content, htmlFile, markdownFile, theme, color, citeStatus, author, summary, images, submit, profileDir, cdpPort, ...declarations });
 }
 
 await main().then(() => {

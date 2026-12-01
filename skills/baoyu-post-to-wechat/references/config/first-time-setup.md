@@ -51,15 +51,15 @@ options:
 header: "Method"
 question: "Default publishing method?"
 options:
-  - label: "api (Recommended)"
-    description: "Fast, requires API credentials (AppID + AppSecret)"
-  - label: "browser"
-    description: "Slow, requires Chrome and login session"
+  - label: "browser (Recommended)"
+    description: "Uses a signed-in editor, with an optional fixed-egress fallback for eligible new drafts"
+  - label: "api"
+    description: "Requires API credentials and an allowlisted local public egress IP"
   - label: "remote-api"
     description: "Fast, tunnels WeChat API calls through SSH to a server whose IP is on the WeChat allowlist"
 ```
 
-If `remote-api` is chosen, prompt for `remote_publish_host` and optionally `remote_publish_user`, `remote_publish_identity_file` (or fill in EXTEND.md later).
+If `remote-api` is chosen, or the user wants it as a fallback from `browser`, configure `remote_publish_host` and the SSH user and identity file when needed. The fallback also requires API credentials and the server's public egress IP in WeChat's allowlist.
 
 ### Question 4: Default Author
 
@@ -134,8 +134,7 @@ need_open_comment: [1/0]
 only_fans_can_comment: [1/0]
 chrome_profile_path:
 
-# Remote API publishing — only fill in if default_publish_method is remote-api
-# or you plan to pass --remote on the CLI.
+# Remote API settings for browser fallback or explicit remote-api use.
 remote_publish_host:
 remote_publish_user:
 remote_publish_port:
