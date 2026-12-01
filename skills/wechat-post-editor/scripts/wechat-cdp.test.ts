@@ -98,6 +98,7 @@ Bun.serve({ hostname: '127.0.0.1', port,
   t.after(async () => {
     launched.cdp.close();
     if (launched.chrome && launched.chrome.exitCode === null && launched.chrome.signalCode === null) {
+      launched.chrome.ref(); // Keep the test alive until the detached fixture exits.
       const exited = new Promise(resolve => launched.chrome!.once('exit', resolve));
       launched.chrome.kill('SIGTERM');
       await exited;
