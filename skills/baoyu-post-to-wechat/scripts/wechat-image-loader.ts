@@ -1,3 +1,4 @@
+import { requestTimeoutMs } from "./wechat-http.ts";
 import fs from "node:fs";
 import path from "node:path";
 import {
@@ -31,7 +32,7 @@ export async function loadUploadAsset(
   let fileExt = "";
 
   if (imagePath.startsWith("http://") || imagePath.startsWith("https://")) {
-    const response = await fetch(imagePath);
+    const response = await fetch(imagePath, { signal: AbortSignal.timeout(requestTimeoutMs({})) });
     if (!response.ok) {
       throw new Error(`Failed to download image: ${imagePath}`);
     }

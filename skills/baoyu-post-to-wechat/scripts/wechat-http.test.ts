@@ -86,6 +86,34 @@ test("wechatHttp .buffer() returns a Buffer of the response body", async (t) => 
   assert.ok(buf.length > 0);
 });
 
+test("wechatHttp times out stalled POST responses and warns the result is unknown", async (t) => {
+  const server = http.createServer((_req, res) => setTimeout(() => res.end('late'), 350));
+  await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve));
+  t.after(() => { server.closeAllConnections(); server.close(); });
+  const address = server.address() as { port: number };
+  await assert.rejects(wechatHttp(`http://127.0.0.1:${address.port}/`, { method: 'POST', body: '{}', timeoutMs: 50 }), /timed out.*unknown/i);
+});
+
+test('wechatHttp times out while reading an incomplete response body', async t => {
+  const server = http.createServer((_req, res) => { res.writeHead(200); res.write('partial'); });
+  await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve));
+  t.after(() => { server.closeAllConnections(); server.close(); });
+  const address = server.address() as { port: number };
+  await assert.rejects(wechatHttp(`http://127.0.0.1:${address.port}/`, { timeoutMs: 50 }), /timed out/i);
+});
+
+test('wechatHttp rejects invalid deadlines before connecting', async () => {
+  await assert.rejects(wechatHttp('http://127.0.0.1:1/', { timeoutMs: 0 }), /positive integer/i);
+});
+
+test('wechatHttp warns when a write response is truncated', async t => {
+  const server = http.createServer((_req, res) => { res.writeHead(200, { 'Content-Length': '100' }); res.write('{}'); setTimeout(() => res.destroy(), 10); });
+  await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve));
+  t.after(() => { server.closeAllConnections(); server.close(); });
+  const address = server.address() as { port: number };
+  await assert.rejects(wechatHttp(`http://127.0.0.1:${address.port}/`, { method: 'POST', body: '{}', timeoutMs: 1000 }), /unknown/i);
+});
+
 test("buildMultipart produces a parsable multipart payload", () => {
   const fileData = Buffer.from("ZZZ");
   const { contentType, body } = buildMultipart([
@@ -136,3 +164,9 @@ test("wechatHttp accepts a multipart body produced by buildMultipart", async (t)
   assert.ok(received[0]!.body.includes(Buffer.from("HELLO")));
 });
 
+
+test('binary POST sends only the selected bytes from a larger buffer', async t => {
+  const { baseUrl, received } = await startEchoServer(t);
+  await wechatHttp(baseUrl, { body: Buffer.from([1, 2, 3, 4]).subarray(1, 3) });
+  assert.deepEqual(received[0]!.body, Buffer.from([2, 3]));
+});

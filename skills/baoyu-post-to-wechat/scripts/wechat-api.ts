@@ -1,13 +1,19 @@
+import { parseFrontmatter } from "./wechat-markdown.ts";
+import { serializeOuter, parseFragment, type DefaultTreeAdapterTypes } from 'parse5';
+import { htmlMetadata, articleHtmlBody, savedArticleMarkup, imageElements, restoreMarkdownImages, srcsetCandidates } from './wechat-html-images.ts';
 import fs from "node:fs";
 import path from "node:path";
-import { spawnSync } from "node:child_process";
+import { runBunScript } from "./wechat-bun.ts";
 import { fileURLToPath } from "node:url";
+import { parseArgs as parseOptions } from "node:util";
 import {
   loadWechatExtendConfig,
+  requireAccountAlias,
   resolveAccount,
   loadCredentials,
   type ResolvedAccount,
   type StrictHostKeyChecking,
+  type WechatExtendConfig,
 } from "./wechat-extend-config.ts";
 import {
   type WechatUploadAsset,
@@ -16,11 +22,14 @@ import {
 } from "./wechat-image-processor.ts";
 import { loadUploadAsset } from "./wechat-image-loader.ts";
 import { wechatHttp, buildMultipart, type WechatClient } from "./wechat-http.ts";
+import { resolveDeclarations, assertApiDeclarationsSupported } from './wechat-declarations.ts';
 import {
   type RemotePublishConfig,
   normalizeRemoteConfig,
   withSshTunnel,
 } from "./wechat-remote-publish.ts";
+import { validateDraftLinks } from "./wechat-existing-draft.ts";
+import { findRemoteDrafts, requestDraft, updateRemoteDraft, validateSourceUrl } from "./wechat-remote-draft.ts";
 
 interface AccessTokenResponse {
   access_token?: string;
@@ -80,16 +89,21 @@ async function fetchAccessToken(
   appSecret: string,
   client: WechatClient = wechatHttp,
 ): Promise<string> {
-  const url = `${TOKEN_URL}?grant_type=client_credential&appid=${appId}&secret=${appSecret}`;
-  const res = await client(url);
-  if (res.status < 200 || res.status >= 300) {
-    throw new Error(`Failed to fetch access token: ${res.status}`);
+  const url = new URL(TOKEN_URL);
+  url.search = new URLSearchParams({ grant_type: "client_credential", appid: appId, secret: appSecret }).toString();
+  let data: AccessTokenResponse;
+  try {
+    const res = await client(url.href);
+    if (res.status < 200 || res.status >= 300) throw new Error("HTTP error");
+    data = await res.json<AccessTokenResponse>();
+  } catch {
+    throw new Error("Could not fetch the WeChat access token.");
   }
-  const data = await res.json<AccessTokenResponse>();
-  if (data.errcode) {
-    throw new Error(`Access token error ${data.errcode}: ${data.errmsg}`);
+  if (Number.isInteger(data?.errcode) && data.errcode !== 0) {
+    const hint = data.errcode === 40164 ? " Check the server’s public egress IP against the WeChat allowlist." : "";
+    throw new Error(`Access token error ${data.errcode}.${hint}`);
   }
-  if (!data.access_token) {
+  if (typeof data?.access_token !== "string" || !data.access_token) {
     throw new Error("No access_token in response");
   }
   return data.access_token;
@@ -101,60 +115,27 @@ function toHttpsUrl(url: string | undefined): string {
 }
 
 function htmlToPlainText(html: string): string {
-  if (!html) return "";
-
-  let text = html;
-
-  // 1. 将 <br>, <br/>, <br /> 替换为换行符
-  text = text.replace(/<br\s*\/?>/gi, "\n");
-
-  // 2. 将 </p>, </div>, </h1>, </h2>, </h3>, </h4>, </h5>, </h6>, </li> 替换为换行符
-  text = text.replace(/<\/(?:p|div|h[1-6]|li|tr|td|th)>/gi, "\n");
-
-  // 3. 去掉所有剩余的 HTML 标签
-  text = text.replace(/<[^>]+>/g, "");
-
-  // 4. 解码 HTML 实体
-  const entityMap: Record<string, string> = {
-    "&nbsp;": " ",
-    "&lt;": "<",
-    "&gt;": ">",
-    "&amp;": "&",
-    "&quot;": '"',
-    "&#39;": "'",
-    "&apos;": "'",
-    "&mdash;": "—",
-    "&ndash;": "–",
-    "&hellip;": "…",
-    "&ldquo;": "“",
-    "&rdquo;": "”",
-    "&lsquo;": "‘",
-    "&rsquo;": "’",
-  };
-  text = text.replace(/&(?:[a-zA-Z]+|#x[0-9a-fA-F]+|#\d+);/g, (entity) => {
-    if (entityMap[entity]) return entityMap[entity];
-    const hexMatch = entity.match(/^&#x([0-9a-fA-F]+);$/);
-    if (hexMatch) {
-      return String.fromCodePoint(Number.parseInt(hexMatch[1]!, 16));
+  const lines: string[] = [];
+  const blockTags = new Set(['p', 'div', 'section', 'article', 'blockquote', 'pre', 'li', 'tr', 'td', 'th', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6']);
+  function visit(node: DefaultTreeAdapterTypes.ChildNode): void {
+    if ('value' in node) {
+      lines.push(node.value);
+      return;
     }
-    const numMatch = entity.match(/^&#(\d+);$/);
-    if (numMatch) {
-      return String.fromCodePoint(Number.parseInt(numMatch[1]!, 10));
+    if (!('tagName' in node) || ['style', 'script', 'template', 'noscript', 'head'].includes(node.tagName)
+        || node.attrs.some(attr => attr.name === 'hidden')) return;
+    if (node.tagName === 'br') {
+      lines.push('\n');
+      return;
     }
-    return entity;
-  });
-
-  // 5. 合并多个连续空白字符（空格、制表符、换行）为一个空格
-  text = text.replace(/[ \t]+/g, " ");
-
-  // 6. 合并多个连续换行为一个换行
-  text = text.replace(/\n{3,}/g, "\n\n");
-
-  // 7. 去掉行首行尾空白
-  text = text.split("\n").map(line => line.trim()).join("\n");
-
-  // 8. 最终 trim
-  return text.trim();
+    const block = blockTags.has(node.tagName);
+    if (block && lines.length && !lines.at(-1)?.endsWith('\n')) lines.push('\n');
+    node.childNodes.forEach(visit);
+    if (block && !lines.at(-1)?.endsWith('\n')) lines.push('\n');
+  }
+  parseFragment(html).childNodes.forEach(visit);
+  return lines.join('').replace(/[ \t\u00a0]+/g, ' ').split('\n')
+    .map(line => line.trim()).join('\n').replace(/\n{3,}/g, '\n\n').trim();
 }
 
 async function uploadImage(
@@ -222,11 +203,21 @@ async function uploadToWechat(
     body: multipart.body,
   });
 
+  if (res.status < 200 || res.status >= 300) throw new Error(`Upload failed with HTTP ${res.status}`);
   const data = await res.json<UploadResponse>();
-  if (data.errcode && data.errcode !== 0) {
+  if (data?.errcode !== undefined && data.errcode !== 0) {
     throw new Error(`Upload failed ${data.errcode}: ${data.errmsg}`);
   }
+  const field = uploadType === "body" ? "url" : "media_id";
+  if (typeof data?.[field] !== "string" || !data[field].trim()) {
+    throw new Error(`Upload response is missing ${field}`);
+  }
 
+  if (uploadType === "body") {
+    const url = new URL(data.url);
+    if (url.protocol !== "http:" && url.protocol !== "https:") throw new Error("Invalid body image URL");
+    data.url = url.href;
+  }
   return data;
 }
 
@@ -239,111 +230,87 @@ async function uploadImagesInHtml(
   collectNewsCoverFallback: boolean = false,
   client: WechatClient = wechatHttp,
 ): Promise<{ html: string; firstCoverMediaId: string; imageMediaIds: string[] }> {
-  const imgRegex = /<img[^>]*\ssrc=["']([^"']+)["'][^>]*>/gi;
-  const matches = [...html.matchAll(imgRegex)];
-
-  if (matches.length === 0 && contentImages.length === 0) {
-    return { html, firstCoverMediaId: "", imageMediaIds: [] };
-  }
-
   let firstCoverMediaId = "";
-  let updatedHtml = html;
   const imageMediaIds: string[] = [];
-  const uploadedBySource = new Map<string, UploadResponse>();
+  const bodyUploads = new Map<string, UploadResponse>();
+  const materials = new Map<string, UploadResponse>();
 
-  for (const match of matches) {
-    const [fullTag, src] = match;
-    if (!src) continue;
-
-    if (src.startsWith("https://mmbiz.qpic.cn")) {
-      if (collectNewsCoverFallback && !firstCoverMediaId) {
-        try {
-          const coverResp = await uploadImage(src, accessToken, baseDir, "material", client);
-          firstCoverMediaId = coverResp.media_id;
-        } catch (err) {
-          console.error(`[wechat-api] Failed to reuse existing WeChat image as cover: ${src}`, err);
-        }
-      }
-      continue;
-    }
-
-    const localPathMatch = fullTag.match(/data-local-path=["']([^"']+)["']/);
-    const imagePath = localPathMatch ? localPathMatch[1]! : src;
-
-    console.error(`[wechat-api] Uploading body image: ${imagePath}`);
+  async function upload(imagePath: string, kind: "body" | "material"): Promise<UploadResponse> {
+    const cache = kind === "body" ? bodyUploads : materials;
+    const previous = cache.get(imagePath);
+    if (previous) return previous;
     try {
-      let resp = uploadedBySource.get(imagePath);
-      if (!resp) {
-        resp = await uploadImage(imagePath, accessToken, baseDir, "body", client);
-        uploadedBySource.set(imagePath, resp);
-      }
-      const newTag = fullTag
-        .replace(/\ssrc=["'][^"']+["']/, ` src="${resp.url}"`)
-        .replace(/\sdata-local-path=["'][^"']+["']/, "");
-      updatedHtml = updatedHtml.replace(fullTag, newTag);
-      const shouldUploadMaterial = articleType === "newspic" || (collectNewsCoverFallback && !firstCoverMediaId);
-      if (shouldUploadMaterial) {
-        let materialResp = uploadedBySource.get(`${imagePath}:material`);
-        if (!materialResp) {
-          materialResp = await uploadImage(imagePath, accessToken, baseDir, "material", client);
-          uploadedBySource.set(`${imagePath}:material`, materialResp);
-        }
-        if (articleType === "newspic" && materialResp.media_id) {
-          imageMediaIds.push(materialResp.media_id);
-        }
-        if (collectNewsCoverFallback && !firstCoverMediaId && materialResp.media_id) {
-          firstCoverMediaId = materialResp.media_id;
-        }
-      }
-    } catch (err) {
-      console.error(`[wechat-api] Failed to upload ${imagePath}:`, err);
-      if (err instanceof Error && err.message.includes("Cannot convert .svg image")) throw err;
+      const result = await uploadImage(imagePath, accessToken, baseDir, kind, client);
+      cache.set(imagePath, result);
+      return result;
+    } catch (error) {
+      throw new Error(`Failed to upload ${kind} image ${imagePath}: ${error instanceof Error ? error.message : String(error)}`);
     }
   }
 
-  for (const image of contentImages) {
-    if (!updatedHtml.includes(image.placeholder)) continue;
-
-    const imagePath = image.localPath || image.originalPath;
-    console.error(`[wechat-api] Uploading body image: ${imagePath}`);
-
-    try {
-      let resp = uploadedBySource.get(imagePath);
-      if (!resp) {
-        resp = await uploadImage(imagePath, accessToken, baseDir, "body", client);
-        uploadedBySource.set(imagePath, resp);
-      }
-
-      const replacementTag = `<img src="${resp.url}" style="display: block; width: 100%; margin: 1.5em auto;">`;
-      updatedHtml = replaceAllPlaceholders(updatedHtml, image.placeholder, replacementTag);
-      const shouldUploadMaterial = articleType === "newspic" || (collectNewsCoverFallback && !firstCoverMediaId);
-      if (shouldUploadMaterial) {
-        let materialResp = uploadedBySource.get(`${imagePath}:material`);
-        if (!materialResp) {
-          materialResp = await uploadImage(imagePath, accessToken, baseDir, "material", client);
-          uploadedBySource.set(`${imagePath}:material`, materialResp);
-        }
-        if (articleType === "newspic" && materialResp.media_id) {
-          imageMediaIds.push(materialResp.media_id);
-        }
-        if (collectNewsCoverFallback && !firstCoverMediaId && materialResp.media_id) {
-          firstCoverMediaId = materialResp.media_id;
-        }
-      }
-    } catch (err) {
-      console.error(`[wechat-api] Failed to upload placeholder ${image.placeholder}:`, err);
-      if (err instanceof Error && err.message.includes("Cannot convert .svg image")) throw err;
+  async function collectCoverFallback(imagePath: string): Promise<void> {
+    if (collectNewsCoverFallback && !firstCoverMediaId) {
+      // A body image is already usable here. Another can still provide the optional cover.
+      try { firstCoverMediaId = (await upload(imagePath, "material")).media_id; }
+      catch (error) { console.error(`[wechat-api] Could not reuse body image as cover: ${error instanceof Error ? error.message : String(error)}`); }
     }
   }
 
-  return { html: updatedHtml, firstCoverMediaId, imageMediaIds };
+  async function bodyUrl(value: string): Promise<string> {
+    const source = value.startsWith("//") ? "https:" + value : value;
+    if (/^https:\/\/mmbiz\.qpic\.cn\//i.test(source)) return source;
+    return (await upload(source, "body")).url;
+  }
+
+  html = restoreMarkdownImages(html, contentImages);
+  let unchangedFrom = 0;
+  let rewritten = "";
+  for (const el of imageElements(html)) {
+    if (articleType === "newspic" && el.tagName !== "img") continue;
+    const srcset = el.attrs.find(attr => attr.name === "srcset");
+    if (el.tagName === "img") {
+      const src = el.attrs.find(attr => attr.name === "src");
+      if (!src?.value.trim()) throw new Error("Body image is missing its source");
+      const local = el.attrs.find(attr => attr.name === "data-local-path");
+      const source = src.value.startsWith("//") ? "https:" + src.value : src.value;
+      const imagePath = /^https:\/\/mmbiz\.qpic\.cn\//i.test(source) ? source : local?.value || source;
+      if (articleType === 'newspic') {
+        imageMediaIds.push((await upload(imagePath, 'material')).media_id);
+        continue;
+      }
+      src.value = await bodyUrl(imagePath);
+      el.attrs = el.attrs.filter(attr => attr !== local);
+      await collectCoverFallback(imagePath);
+    }
+    if (srcset) {
+      const candidates: string[] = [];
+      for (const { url, descriptor } of srcsetCandidates(srcset.value)) {
+        const uploadedUrl = await bodyUrl(url);
+        candidates.push(descriptor ? uploadedUrl + " " + descriptor : uploadedUrl);
+      }
+      srcset.value = candidates.join(", ");
+    }
+    const location = el.sourceCodeLocation!;
+    rewritten += html.slice(unchangedFrom, location.startOffset) + serializeOuter(el);
+    unchangedFrom = location.endOffset;
+  }
+  return { html: rewritten + html.slice(unchangedFrom), firstCoverMediaId, imageMediaIds };
 }
 
-async function publishToDraft(
+function assertGalleryFields(type: ArticleType, digest?: string, sourceUrl?: string): void {
+  if (type === 'newspic' && (digest || sourceUrl)) {
+    throw new Error('newspic cannot save a summary (digest) or source URL. Remove those fields or use news.');
+  }
+}
+
+export async function publishToDraft(
   options: ArticleOptions,
   accessToken: string,
   client: WechatClient = wechatHttp,
 ): Promise<PublishResponse> {
+  if (options.articleType === "newspic" && options.thumbMediaId) throw new Error("newspic cannot apply a separate cover.");
+  assertGalleryFields(options.articleType, options.digest, options.contentSourceUrl);
+  if (options.contentSourceUrl) validateSourceUrl(options.contentSourceUrl);
   const url = `${DRAFT_URL}?access_token=${accessToken}`;
 
   let article: Record<string, unknown>;
@@ -385,40 +352,43 @@ async function publishToDraft(
     if (options.contentSourceUrl) article.content_source_url = options.contentSourceUrl;
   }
 
-  const res = await client(url, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ articles: [article] }),
-  });
-
-  const data = await res.json<PublishResponse>();
-  if (data.errcode && data.errcode !== 0) {
-    throw new Error(`Publish failed ${data.errcode}: ${data.errmsg}`);
+  const unknown = "draft/add result may be unknown. Check the draft box before retrying.";
+  let data: PublishResponse;
+  try {
+    const res = await client(url, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ articles: [article] }),
+    });
+    if (res.status < 200 || res.status >= 300) throw new Error("HTTP error");
+    data = await res.json<PublishResponse>();
+  } catch {
+    throw new Error(unknown);
   }
-
+  if (typeof data?.errcode === "number" && data.errcode !== 0) {
+    throw new Error(`draft/add failed with WeChat error ${data.errcode}.`);
+  }
+  if ((data?.errcode !== undefined && data.errcode !== 0)
+    || typeof data?.media_id !== "string" || !data.media_id.trim()) throw new Error(unknown);
+  const id = data.media_id;
+  const failure = `Draft ${id} was created. Saved content unverified; inspect that draft before retrying.`;
+  const saved = await requestDraft(client, accessToken, "get", { media_id: id })
+    .catch(() => { throw new Error(failure); });
+  const items = saved.news_item;
+  if ((saved.media_id !== undefined && saved.media_id !== id) || !Array.isArray(items) || items.length !== 1) throw new Error(failure);
+  const item = items[0];
+  if (!item || typeof item.content !== 'string') throw new Error(failure);
+  for (const [key, expected] of Object.entries(article)) {
+    if (key === 'article_type' && !item.article_type && options.articleType === 'news') continue;
+    if (key === 'content' && options.articleType === 'news') {
+      if (savedArticleMarkup(item.content) !== savedArticleMarkup(options.content)) throw new Error(failure);
+    } else if (key === 'image_info') {
+      const images = item.image_info?.image_list;
+      if (!Array.isArray(images) || images.length !== options.imageMediaIds!.length ||
+          images.some((img, index) => img?.image_media_id !== options.imageMediaIds![index])) throw new Error(failure);
+    } else if (item[key] !== expected) throw new Error(failure);
+  }
   return data;
-}
-
-function parseFrontmatter(content: string): { frontmatter: Record<string, string>; body: string } {
-  const match = content.match(/^\s*---\r?\n([\s\S]*?)\r?\n---\r?\n?([\s\S]*)$/);
-  if (!match) return { frontmatter: {}, body: content };
-
-  const frontmatter: Record<string, string> = {};
-  const lines = match[1]!.split("\n");
-  for (const line of lines) {
-    const colonIdx = line.indexOf(":");
-    if (colonIdx > 0) {
-      const key = line.slice(0, colonIdx).trim();
-      let value = line.slice(colonIdx + 1).trim();
-      if ((value.startsWith('"') && value.endsWith('"')) ||
-          (value.startsWith("'") && value.endsWith("'"))) {
-        value = value.slice(1, -1);
-      }
-      frontmatter[key] = value;
-    }
-  }
-
-  return { frontmatter, body: match[2]! };
 }
 
 function renderMarkdownWithPlaceholders(
@@ -433,14 +403,14 @@ function renderMarkdownWithPlaceholders(
   const mdToWechatScript = path.join(__dirname, "md-to-wechat.ts");
   const baseDir = path.dirname(markdownPath);
 
-  const args = ["-y", "bun", mdToWechatScript, markdownPath];
+  const args = [mdToWechatScript, markdownPath];
   if (title) args.push("--title", title);
   if (theme) args.push("--theme", theme);
   if (color) args.push("--color", color);
   if (!citeStatus) args.push("--no-cite");
 
   console.error(`[wechat-api] Rendering markdown with placeholders via md-to-wechat: ${theme}${color ? `, color: ${color}` : ""}, citeStatus: ${citeStatus}`);
-  const result = spawnSync("npx", args, {
+  const result = runBunScript(args, {
     stdio: ["inherit", "pipe", "pipe"],
     cwd: baseDir,
   });
@@ -454,19 +424,8 @@ function renderMarkdownWithPlaceholders(
   return JSON.parse(stdout) as MarkdownRenderResult;
 }
 
-function replaceAllPlaceholders(html: string, placeholder: string, replacement: string): string {
-  const escapedPlaceholder = placeholder.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-  return html.replace(new RegExp(escapedPlaceholder + "(?!\\d)", "g"), replacement);
-}
-
 function extractHtmlContent(htmlPath: string): string {
-  const html = fs.readFileSync(htmlPath, "utf-8");
-  const match = html.match(/<div id="output">([\s\S]*?)<\/div>\s*<\/body>/);
-  if (match) {
-    return match[1]!.trim();
-  }
-  const bodyMatch = html.match(/<body[^>]*>([\s\S]*?)<\/body>/i);
-  return bodyMatch ? bodyMatch[1]!.trim() : html;
+  return articleHtmlBody(fs.readFileSync(htmlPath, "utf-8")).trim();
 }
 
 function printUsage(): never {
@@ -474,6 +433,13 @@ function printUsage(): never {
 
 Usage:
   npx -y bun wechat-api.ts <file> [options]
+  bun wechat-api.ts --remote --find-draft --title <exact-title> [--account <alias>]
+  bun wechat-api.ts --remote --existing-draft <media-id> --index <n> --title <exact-title>
+    [--source-url <https-url>] [--links <json>] [--account <alias>]
+    [--submit --without-editor-declarations --backup <absolute-new-file>]
+
+Existing draft mode is read-only by default. To submit, first verify the draft has
+no originality, creation-source label, or collection. Do not submit if unknown.
 
 Arguments:
   file                Markdown (.md) or HTML (.html) file
@@ -525,7 +491,7 @@ Example:
   npx -y bun wechat-api.ts article.md --theme grace --cover cover.png
   npx -y bun wechat-api.ts article.md --author "Author Name" --summary "Brief intro" --source-url "https://example.com/original"
   npx -y bun wechat-api.ts article.html --title "My Article"
-  npx -y bun wechat-api.ts images/ --type newspic --title "Photo Album"
+  npx -y bun wechat-api.ts album.html --type newspic --title "Photo Album"
   npx -y bun wechat-api.ts article.md --dry-run
   npx -y bun wechat-api.ts article.md --no-cite
 `);
@@ -540,6 +506,9 @@ interface CliArgs {
   author?: string;
   summary?: string;
   sourceUrl?: string;
+  original?: boolean;
+  contentSource?: string;
+  collection?: string | null;
   theme: string;
   color?: string;
   cover?: string;
@@ -574,27 +543,41 @@ function parseArgs(argv: string[]): CliArgs {
 
   for (let i = 0; i < argv.length; i++) {
     const arg = argv[i]!;
-    if (arg === "--type" && argv[i + 1]) {
-      const t = argv[++i]!.toLowerCase();
-      if (t === "news" || t === "newspic") {
-        args.articleType = t;
-      }
-    } else if (arg === "--title" && argv[i + 1]) {
-      args.title = argv[++i];
-    } else if (arg === "--author" && argv[i + 1]) {
-      args.author = argv[++i];
-    } else if (arg === "--summary" && argv[i + 1]) {
-      args.summary = argv[++i];
-    } else if (arg === "--source-url" && argv[i + 1]) {
-      args.sourceUrl = argv[++i];
-    } else if (arg === "--theme" && argv[i + 1]) {
-      args.theme = argv[++i]!;
-    } else if (arg === "--color" && argv[i + 1]) {
-      args.color = argv[++i];
-    } else if (arg === "--cover" && argv[i + 1]) {
-      args.cover = argv[++i];
-    } else if (arg === "--account" && argv[i + 1]) {
-      args.account = argv[++i];
+    const value = () => {
+      const next = argv[++i];
+      if (!next || next.startsWith('-')) throw new Error(arg + ' requires a value');
+      return next;
+    };
+    if (arg === "--type") {
+      const t = value().toLowerCase();
+      if (t !== "news" && t !== "newspic") throw new Error("Invalid --type");
+      args.articleType = t;
+    } else if (arg === "--title") {
+      args.title = value();
+    } else if (arg === "--author") {
+      args.author = value();
+    } else if (arg === "--summary") {
+      args.summary = value();
+    } else if (arg === "--source-url") {
+      args.sourceUrl = value();
+    } else if (arg === '--original') {
+      args.original = true;
+    } else if (arg === '--no-original') {
+      args.original = false;
+    } else if (arg === '--content-source') {
+      args.contentSource = value();
+    } else if (arg === '--collection') {
+      args.collection = value();
+    } else if (arg === '--no-collection') {
+      args.collection = null;
+    } else if (arg === "--theme") {
+      args.theme = value();
+    } else if (arg === "--color") {
+      args.color = value();
+    } else if (arg === "--cover") {
+      args.cover = value();
+    } else if (arg === "--account" || arg.startsWith("--account=")) {
+      args.account = requireAccountAlias(arg === "--account" ? value() : arg.slice("--account=".length), args.account);
     } else if (arg === "--cite") {
       args.citeStatus = true;
     } else if (arg === "--no-cite") {
@@ -603,48 +586,49 @@ function parseArgs(argv: string[]): CliArgs {
       args.dryRun = true;
     } else if (arg === "--remote") {
       args.remote = true;
-    } else if (arg === "--remote-host" && argv[i + 1]) {
-      args.remoteHost = argv[++i];
+    } else if (arg === "--remote-host") {
+      args.remoteHost = value();
       args.remote = true;
-    } else if (arg === "--remote-user" && argv[i + 1]) {
-      args.remoteUser = argv[++i];
+    } else if (arg === "--remote-user") {
+      args.remoteUser = value();
       args.remote = true;
-    } else if (arg === "--remote-port" && argv[i + 1]) {
-      const n = Number.parseInt(argv[++i]!, 10);
+    } else if (arg === "--remote-port") {
+      const n = Number(value());
       if (!Number.isInteger(n) || n < 1 || n > 65535) {
         console.error(`Error: --remote-port must be 1-65535, got ${argv[i]}`);
         process.exit(1);
       }
       args.remotePort = n;
       args.remote = true;
-    } else if (arg === "--remote-identity-file" && argv[i + 1]) {
-      args.remoteIdentityFile = argv[++i];
+    } else if (arg === "--remote-identity-file") {
+      args.remoteIdentityFile = value();
       args.remote = true;
-    } else if (arg === "--remote-known-hosts-file" && argv[i + 1]) {
-      args.remoteKnownHostsFile = argv[++i];
+    } else if (arg === "--remote-known-hosts-file") {
+      args.remoteKnownHostsFile = value();
       args.remote = true;
-    } else if (arg === "--remote-strict-host-key-checking" && argv[i + 1]) {
-      const v = argv[++i]!.toLowerCase();
+    } else if (arg === "--remote-strict-host-key-checking") {
+      const v = value().toLowerCase();
       if (v !== "yes" && v !== "no" && v !== "accept-new") {
         console.error(`Error: --remote-strict-host-key-checking must be yes|no|accept-new, got ${argv[i]}`);
         process.exit(1);
       }
       args.remoteStrictHostKeyChecking = v as StrictHostKeyChecking;
       args.remote = true;
-    } else if (arg === "--remote-connect-timeout" && argv[i + 1]) {
-      const n = Number.parseInt(argv[++i]!, 10);
+    } else if (arg === "--remote-connect-timeout") {
+      const n = Number(value());
       if (!Number.isInteger(n) || n <= 0) {
         console.error(`Error: --remote-connect-timeout must be a positive integer, got ${argv[i]}`);
         process.exit(1);
       }
       args.remoteConnectTimeout = n;
       args.remote = true;
-    } else if (arg === "--remote-proxy-jump" && argv[i + 1]) {
-      args.remoteProxyJump = argv[++i];
+    } else if (arg === "--remote-proxy-jump") {
+      args.remoteProxyJump = value();
       args.remote = true;
-    } else if (arg.startsWith("--") && argv[i + 1] && !argv[i + 1]!.startsWith("-")) {
-      i++;
-    } else if (!arg.startsWith("-")) {
+    } else if (arg.startsWith("-")) {
+      throw new Error("Unknown option: " + arg);
+    } else {
+      if (args.filePath) throw new Error("Unexpected additional input file");
       args.filePath = arg;
     }
   }
@@ -659,15 +643,10 @@ function parseArgs(argv: string[]): CliArgs {
   return args;
 }
 
-function extractHtmlTitle(html: string): string {
-  const titleMatch = html.match(/<title>([^<]+)<\/title>/i);
-  if (titleMatch) return titleMatch[1]!;
-  const h1Match = html.match(/<h1[^>]*>([^<]+)<\/h1>/i);
-  if (h1Match) return h1Match[1]!.replace(/<[^>]+>/g, "").trim();
-  return "";
-}
+type RemoteArgs = Pick<CliArgs, "remoteHost" | "remoteUser" | "remotePort" | "remoteIdentityFile" |
+  "remoteKnownHostsFile" | "remoteStrictHostKeyChecking" | "remoteConnectTimeout" | "remoteProxyJump">;
 
-function buildRemoteConfig(args: CliArgs, resolved: ResolvedAccount): RemotePublishConfig {
+function buildRemoteConfig(args: RemoteArgs, resolved: ResolvedAccount): RemotePublishConfig {
   const host = args.remoteHost ?? resolved.remote_publish_host;
   if (!host) {
     throw new Error(
@@ -688,8 +667,108 @@ function buildRemoteConfig(args: CliArgs, resolved: ResolvedAccount): RemotePubl
   };
 }
 
-async function main(): Promise<void> {
-  const args = parseArgs(process.argv.slice(2));
+type ExistingDraftDependencies = {
+  loadConfig: () => WechatExtendConfig;
+  loadCredentials: typeof loadCredentials;
+  withTunnel: typeof withSshTunnel;
+  print: (value: string) => void;
+};
+
+const existingDraftDependencies: ExistingDraftDependencies = {
+  loadConfig: loadWechatExtendConfig, loadCredentials, withTunnel: withSshTunnel, print: console.log,
+};
+
+function integerOption(value: string | undefined, name: string, minimum: number): number {
+  const number = Number(value);
+  if (!value || !/^\d+$/.test(value) || !Number.isSafeInteger(number) || number < minimum) {
+    throw new Error(`Invalid ${name}`);
+  }
+  return number;
+}
+
+async function runRemoteExistingDraft(argv: string[], deps: ExistingDraftDependencies): Promise<void> {
+  const { values, tokens } = parseOptions({
+    args: argv, tokens: true,
+    options: {
+      "find-draft": { type: "boolean" }, "existing-draft": { type: "string" }, index: { type: "string" }, title: { type: "string" },
+      "source-url": { type: "string" }, links: { type: "string" }, submit: { type: "boolean" },
+      "without-editor-declarations": { type: "boolean" }, backup: { type: "string" },
+      account: { type: "string" }, remote: { type: "boolean" }, "remote-host": { type: "string" },
+      "remote-user": { type: "string" }, "remote-port": { type: "string" },
+      "remote-identity-file": { type: "string" }, "remote-known-hosts-file": { type: "string" },
+      "remote-strict-host-key-checking": { type: "string" }, "remote-connect-timeout": { type: "string" },
+      "remote-proxy-jump": { type: "string" },
+    },
+  });
+  const seen = new Set<string>();
+  for (const token of tokens) {
+    if (token.kind !== "option") continue;
+    if (seen.has(token.name)) throw new Error(`--${token.name} must not be repeated`);
+    seen.add(token.name);
+  }
+  if (!values.remote) throw new Error("Existing draft mode requires --remote");
+  const find = values["find-draft"];
+  const mediaId = values["existing-draft"];
+  const title = values.title;
+  if (!title?.trim()) throw new Error("Set --title to the exact draft title");
+  if (find && (mediaId !== undefined || values.index !== undefined || values["source-url"] !== undefined || values.links !== undefined ||
+      values.submit || values["without-editor-declarations"] || values.backup !== undefined)) {
+    throw new Error("--find-draft is read-only and takes no update options");
+  }
+  const index = find ? 0 : integerOption(values.index, "--index", 0);
+  if (!find && (!mediaId || /\s/u.test(mediaId))) throw new Error("Set --existing-draft to the API media_id");
+  if (values.submit && !values["without-editor-declarations"]) {
+    throw new Error("Verify that the current draft has no editor-only declarations or collection before using --without-editor-declarations");
+  }
+  const backupPath = values.backup;
+  if (values.submit && (!backupPath || !path.isAbsolute(backupPath))) throw new Error("--submit requires an absolute --backup path to a new file");
+  if (!values.submit && (backupPath !== undefined || values["without-editor-declarations"])) throw new Error("--backup and --without-editor-declarations require --submit");
+  const sourceUrl = values["source-url"] === undefined ? undefined : validateSourceUrl(values["source-url"]);
+  let links: ReturnType<typeof validateDraftLinks> = [];
+  if (values.links !== undefined) {
+    let input: unknown;
+    try { input = JSON.parse(await fs.promises.readFile(values.links, "utf8")); }
+    catch { throw new Error("Could not read a valid --links JSON file"); }
+    links = validateDraftLinks(input);
+  }
+  if (values.submit && !sourceUrl && !links.length) throw new Error("--submit requires --source-url or --links");
+
+  const config = deps.loadConfig();
+  const account = resolveAccount(config, values.account);
+  if (!account.alias && config.accounts?.length) throw new Error("Select the WeChat account with --account");
+  if (values.submit && (account.default_original || (account.default_content_source && account.default_content_source !== "无需声明") || account.default_collection)) {
+    throw new Error("The selected account expects editor-only declarations or a collection. Use the editor to preserve them.");
+  }
+  const strict = values["remote-strict-host-key-checking"];
+  if (strict !== undefined && strict !== "yes" && strict !== "no" && strict !== "accept-new") {
+    throw new Error("Invalid --remote-strict-host-key-checking");
+  }
+  const port = values["remote-port"];
+  const timeout = values["remote-connect-timeout"];
+  const remote = normalizeRemoteConfig(buildRemoteConfig({
+    remoteHost: values["remote-host"], remoteUser: values["remote-user"],
+    remotePort: port === undefined ? undefined : integerOption(port, "--remote-port", 1),
+    remoteIdentityFile: values["remote-identity-file"], remoteKnownHostsFile: values["remote-known-hosts-file"],
+    remoteStrictHostKeyChecking: strict,
+    remoteConnectTimeout: timeout === undefined ? undefined : integerOption(timeout, "--remote-connect-timeout", 1),
+    remoteProxyJump: values["remote-proxy-jump"],
+  }, account));
+  const credentials = deps.loadCredentials(account);
+  const result = await deps.withTunnel(remote, async client => {
+    const token = await fetchAccessToken(credentials.appId, credentials.appSecret, client);
+    if (mediaId === undefined) return { status: "found", matches: await findRemoteDrafts(client, token, title) };
+    return await updateRemoteDraft(client, token, { mediaId, index, title, sourceUrl, links, backupPath });
+  });
+  deps.print(JSON.stringify(result, null, 2));
+}
+
+export async function runWechatApi(argv: string[], deps = existingDraftDependencies): Promise<void> {
+  if (!argv.includes("--help") && !argv.includes("-h") &&
+      argv.some(arg => /^--(?:find-draft|existing-draft)(?:=|$)/.test(arg))) {
+    await runRemoteExistingDraft(argv, deps);
+    return;
+  }
+  const args = parseArgs(argv);
 
   const filePath = path.resolve(args.filePath);
   if (!fs.existsSync(filePath)) {
@@ -697,11 +776,22 @@ async function main(): Promise<void> {
     process.exit(1);
   }
 
+  const extConfig = loadWechatExtendConfig();
+  const resolved = resolveAccount(extConfig, args.account);
+  const metadataPath = args.isHtml ? filePath.replace(/\.html$/i, '.md') : filePath;
+  const declarationMetadata = fs.existsSync(metadataPath) && fs.statSync(metadataPath).isFile()
+    ? parseFrontmatter(fs.readFileSync(metadataPath, 'utf8')).frontmatter : {};
+  assertApiDeclarationsSupported(resolveDeclarations(args, declarationMetadata, resolved));
+
+  if (args.articleType === 'newspic' && (args.cover || ['coverImage','featureImage','cover_image','cover','image'].some(key => declarationMetadata[key]))) {
+    throw new Error('newspic cannot apply a separate cover. Use the intended image first in the gallery.');
+  }
   const baseDir = path.dirname(filePath);
   let title = args.title || "";
   let author = args.author || "";
   let digest = args.summary || "";
-  let sourceUrl = args.sourceUrl || "";
+  const sourceUrl = args.sourceUrl || declarationMetadata.sourceUrl || declarationMetadata.contentSourceUrl || declarationMetadata.content_source_url || '';
+  if (sourceUrl) validateSourceUrl(sourceUrl);
   let htmlPath: string;
   let htmlContent: string;
   let frontmatter: Record<string, string> = {};
@@ -709,20 +799,13 @@ async function main(): Promise<void> {
 
   if (args.isHtml) {
     htmlPath = filePath;
-    htmlContent = extractHtmlContent(htmlPath);
-    const mdPath = filePath.replace(/\.html$/i, ".md");
-    if (fs.existsSync(mdPath)) {
-      const mdContent = fs.readFileSync(mdPath, "utf-8");
-      const parsed = parseFrontmatter(mdContent);
-      frontmatter = parsed.frontmatter;
-      if (!title && frontmatter.title) title = frontmatter.title;
-      if (!author) author = frontmatter.author || "";
-      if (!digest) digest = frontmatter.digest || frontmatter.summary || frontmatter.description || "";
-      if (!sourceUrl) sourceUrl = frontmatter.sourceUrl || frontmatter.contentSourceUrl || frontmatter.content_source_url || "";
-    }
-    if (!title) {
-      title = extractHtmlTitle(fs.readFileSync(htmlPath, "utf-8"));
-    }
+    const html = fs.readFileSync(htmlPath, 'utf8');
+    htmlContent = articleHtmlBody(html).trim();
+    frontmatter = declarationMetadata;
+    const metadata = htmlMetadata(html, frontmatter);
+    title ||= metadata.title;
+    author ||= metadata.author;
+    digest ||= metadata.summary || (args.articleType === 'news' ? metadata.fallbackSummary : '');
     console.error(`[wechat-api] Using HTML file: ${htmlPath}`);
   } else {
     const content = fs.readFileSync(filePath, "utf-8");
@@ -737,20 +820,21 @@ async function main(): Promise<void> {
     }
     if (!author) author = frontmatter.author || "";
     if (!digest) digest = frontmatter.digest || frontmatter.summary || frontmatter.description || "";
-    if (!sourceUrl) sourceUrl = frontmatter.sourceUrl || frontmatter.contentSourceUrl || frontmatter.content_source_url || "";
 
+    assertGalleryFields(args.articleType, digest, sourceUrl);
     console.error(`[wechat-api] Theme: ${args.theme}${args.color ? `, color: ${args.color}` : ""}, citeStatus: ${args.citeStatus}`);
     const rendered = renderMarkdownWithPlaceholders(filePath, args.theme, args.color, args.citeStatus, args.title);
     htmlPath = rendered.htmlPath;
     contentImages = rendered.contentImages;
     if (!title) title = rendered.title;
     if (!author) author = rendered.author;
-    if (!digest) digest = rendered.summary;
+    if (!digest && args.articleType === 'news') digest = rendered.summary;
     console.error(`[wechat-api] HTML generated: ${htmlPath}`);
     console.error(`[wechat-api] Placeholder images: ${contentImages.length}`);
     htmlContent = extractHtmlContent(htmlPath);
   }
 
+  assertGalleryFields(args.articleType, digest, sourceUrl);
   if (!title) {
     console.error("Error: No title found. Provide via --title, frontmatter, or <title> tag.");
     process.exit(1);
@@ -769,8 +853,6 @@ async function main(): Promise<void> {
   if (sourceUrl) console.error(`[wechat-api] Source URL: ${sourceUrl}`);
   console.error(`[wechat-api] Type: ${args.articleType}`);
 
-  const extConfig = loadWechatExtendConfig();
-  const resolved = resolveAccount(extConfig, args.account);
   if (resolved.name) console.error(`[wechat-api] Account: ${resolved.name} (${resolved.alias})`);
 
   if (!author && resolved.default_author) author = resolved.default_author;
@@ -796,12 +878,15 @@ async function main(): Promise<void> {
   }
   console.error(`[wechat-api] Credentials source: ${creds.source}`);
 
+  const defaultCover = path.join(baseDir, "imgs", "cover.png");
   const rawCoverPath = args.cover ||
     frontmatter.coverImage ||
     frontmatter.featureImage ||
     frontmatter.cover_image ||
     frontmatter.cover ||
-    frontmatter.image;
+    frontmatter.image ||
+    (args.articleType === "news" && fs.statSync(defaultCover, { throwIfNoEntry: false })?.isFile()
+      ? defaultCover : undefined);
   const isRemoteUrl = (p: string) => /^https?:\/\//i.test(p);
   const coverPath = rawCoverPath && !isRemoteUrl(rawCoverPath) && !path.isAbsolute(rawCoverPath) && args.cover
     ? path.resolve(process.cwd(), rawCoverPath)
@@ -869,7 +954,7 @@ async function main(): Promise<void> {
       method,
     }, null, 2));
 
-    console.error(`[wechat-api] Published successfully! media_id: ${result.media_id}`);
+    console.error(`[wechat-api] Draft saved successfully! media_id: ${result.media_id}`);
   };
 
   if (useRemote) {
@@ -885,7 +970,9 @@ async function main(): Promise<void> {
   }
 }
 
-await main().catch((err) => {
-  console.error(`Error: ${err instanceof Error ? err.message : String(err)}`);
-  process.exit(1);
-});
+if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  await runWechatApi(process.argv.slice(2)).catch((err) => {
+    console.error(`Error: ${err instanceof Error ? err.message : String(err)}`);
+    process.exit(1);
+  });
+}

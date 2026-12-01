@@ -2,6 +2,13 @@
 
 English | [中文](./CHANGELOG.zh.md)
 
+## 2.6.0 - 2026-12-01
+
+### WeChat drafts
+
+- Create and verify article or gallery drafts in the selected account. API submissions read back the created draft and verify content, settings and images.
+- Append published links to an existing draft using Ego or CDP with a private backup and verification after reopening. Eligible existing drafts also support fixed-egress API updates.
+
 ## 2.5.2 - 2026-06-18
 
 ### Fixes

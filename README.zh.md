@@ -651,7 +651,13 @@ npx skills add JimLiu/baoyu-design
 
 #### baoyu-post-to-wechat
 
-发布内容到微信公众号，支持两种模式：
+安装此维护版的公众号 Skill
+
+```sh
+npx skills add ainiaa/baoyu-skills --skill baoyu-post-to-wechat
+```
+
+保存微信公众号草稿并回读核验。此维护版还支持通过 Ego 或 CDP 给已有草稿追加往期文章链接。新建草稿支持两种模式：
 
 **贴图模式** - 多图配短标题和正文：
 

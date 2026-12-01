@@ -37,6 +37,8 @@ With `--markdown`:
 2. Title compressed to 20 chars if longer (e.g. "如何在一天内彻底重塑你的人生" → "一天彻底重塑你的人生").
 3. First paragraphs become content (max 1000 chars).
 
+Use repeated `--image` for an explicit sequence, or `--images` for one directory. Combining them is an input error.
+
 ## Image Directory Mode
 
 With `--images <dir>`: all PNG/JPG files are uploaded, sorted alphabetically by name (name them `01-cover.png`, `02-content.png`, …).
@@ -48,3 +50,5 @@ With `--images <dir>`: all PNG/JPG files are uploaded, sorted alphabetically by 
 | `wechat-browser.ts` | Main image-text posting script |
 | `cdp.ts` | Chrome DevTools Protocol utilities |
 | `copy-to-clipboard.ts` | Clipboard operations |
+
+After an explicit save, the browser reloads the saved draft and compares its title, body and ordered image identities. If verification fails, inspect that draft before retrying.

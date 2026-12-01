@@ -641,7 +641,13 @@ Plain text input is treated as a regular post. Markdown files are treated as X A
 
 #### baoyu-post-to-wechat
 
-Post content to WeChat Official Account (微信公众号). Two modes available:
+Install the fork’s WeChat skill
+
+```sh
+npx skills add ainiaa/baoyu-skills --skill baoyu-post-to-wechat
+```
+
+Save and verify WeChat Official Account drafts. In this fork, you can also append published article links to an existing draft in Ego or CDP. New drafts support two modes:
 
 **Image-Text (贴图)** - Multiple images with short title/content:
 

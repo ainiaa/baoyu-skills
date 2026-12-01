@@ -30,10 +30,6 @@ test("browser article body operations target the body ProseMirror, not the title
   assert.doesNotMatch(articleScript, /clickElement\(session, '\\.ProseMirror'\)/);
 });
 
-test("browser article reuses the selected account Chrome profile before launching", () => {
-  assert.match(articleScript, /await findExistingChromeDebugPort\(profileDir\)/);
-});
-
 test("browser article inserts inline images through WeChat local upload instead of clipboard paste", () => {
   assert.match(articleScript, /uploadImageThroughFileInput/);
   assert.match(articleScript, /DOM\.setFileInputFiles/);

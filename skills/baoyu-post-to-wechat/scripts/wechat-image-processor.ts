@@ -31,7 +31,7 @@ export const WECHAT_BODY_IMAGE_UNSUPPORTED_FORMATS = new Set([
   ".ico",
 ]);
 
-const BODY_UPLOAD_ALLOWED_MIME_TYPES = new Set([
+const BODY_UPLOAD_ALLOWED_MIME_TYPES = new Set<string>([
   JimpMime.jpeg,
   JimpMime.png,
 ]);
@@ -87,7 +87,13 @@ export function detectImageFormatFromBuffer(buffer: Buffer): { contentType: stri
 
 let webpDecoderReady: Promise<void> | undefined;
 
-type JimpImage = Awaited<ReturnType<typeof Jimp.read>>;
+interface JimpImage {
+  bitmap: InstanceType<typeof Jimp>["bitmap"];
+  clone(): JimpImage;
+  resize(options: { w: number }): unknown;
+  getBuffer(mime: "image/png"): Promise<Buffer>;
+  getBuffer(mime: "image/jpeg", options: { quality: number }): Promise<Buffer>;
+}
 
 function normalizeMimeType(contentType: string): string {
   return contentType.split(";")[0]!.trim().toLowerCase();
@@ -130,12 +136,22 @@ async function ensureWebpDecoder(): Promise<void> {
       const __filename = fileURLToPath(import.meta.url);
       const __dirname = path.dirname(__filename);
       const wasmPath = path.resolve(__dirname, "node_modules/@jsquash/webp/codec/dec/webp_dec.wasm");
-      const wasmModule = await WebAssembly.compile(await fs.readFile(wasmPath));
-      await initWebpDecode(wasmModule, {});
+      const wasmBinary = Uint8Array.from(await fs.readFile(wasmPath)).buffer;
+      await initWebpDecode({ wasmBinary });
     })();
   }
 
   await webpDecoderReady;
+}
+
+export async function decodeWebpImage(buffer: Buffer) {
+  await ensureWebpDecoder();
+  const decoded = await decodeWebp(Uint8Array.from(buffer).buffer);
+  return new Jimp({
+    data: Buffer.from(decoded.data.buffer, decoded.data.byteOffset, decoded.data.byteLength),
+    width: decoded.width,
+    height: decoded.height,
+  });
 }
 
 async function loadImageForProcessing(asset: WechatUploadAsset): Promise<JimpImage> {
@@ -143,13 +159,7 @@ async function loadImageForProcessing(asset: WechatUploadAsset): Promise<JimpIma
   const normalizedMimeType = normalizeMimeType(asset.contentType);
 
   if (fileExt === ".webp" || normalizedMimeType === "image/webp") {
-    await ensureWebpDecoder();
-    const decoded = await decodeWebp(asset.buffer);
-    return new Jimp({
-      data: Buffer.from(decoded.data.buffer, decoded.data.byteOffset, decoded.data.byteLength),
-      width: decoded.width,
-      height: decoded.height,
-    });
+    return decodeWebpImage(asset.buffer);
   }
 
   if (fileExt === ".svg" || fileExt === ".ico") {

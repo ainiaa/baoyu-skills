@@ -1,17 +1,23 @@
+import { parseFrontmatter } from './wechat-markdown.ts';
+import { verifySavedGallery } from './wechat-new-editor.ts';
+import { verifyHomeAccount, waitForNewEditor, emptyEditorExpression, assertNewEditorUrl, imageTextFields } from './wechat-new-editor.ts';
+import { openArticleHome } from './wechat-article-safety.ts';
 import fs from 'node:fs';
 import { readdir } from 'node:fs/promises';
 import path from 'node:path';
 import process from 'node:process';
 
 import {
-  CdpConnection,
+  evaluate,
   findChromeExecutable,
   getDefaultProfileDir,
   getAccountProfileDir,
   launchChrome,
   sleep,
 } from './cdp.ts';
-import { loadWechatExtendConfig, resolveAccount } from './wechat-extend-config.ts';
+import { browserAccountName, browserOptionValue, loadWechatExtendConfig, requireAccountAlias, resolveAccount } from './wechat-extend-config.ts';
+import { checkGallerySize, chooseUploadFile, waitForImageUploads, type ImageUploadStatus } from './wechat-image-upload.ts';
+import { saveDraftWithToast } from './wechat-draft-save.ts';
 
 const WECHAT_URL = 'https://mp.weixin.qq.com/';
 
@@ -23,21 +29,9 @@ interface MarkdownMeta {
 
 function parseMarkdownFile(filePath: string): MarkdownMeta {
   const text = fs.readFileSync(filePath, 'utf-8');
-  let title = '';
-  let author = '';
-  let content = '';
-
-  const fmMatch = text.match(/^---\r?\n([\s\S]*?)\r?\n---/);
-  if (fmMatch) {
-    const fm = fmMatch[1]!;
-    const titleMatch = fm.match(/^title:\s*(.+)$/m);
-    if (titleMatch) title = titleMatch[1]!.trim().replace(/^["']|["']$/g, '');
-    const authorMatch = fm.match(/^author:\s*(.+)$/m);
-    if (authorMatch) author = authorMatch[1]!.trim().replace(/^["']|["']$/g, '');
-  }
-
-  const bodyText = fmMatch ? text.slice(fmMatch[0].length) : text;
-
+  const { frontmatter, body: bodyText } = parseFrontmatter(text);
+  let title = frontmatter.title || '';
+  const author = frontmatter.author || '';
   if (!title) {
     const h1Match = bodyText.match(/^#\s+(.+)$/m);
     if (h1Match) title = h1Match[1]!.trim();
@@ -54,7 +48,7 @@ function parseMarkdownFile(filePath: string): MarkdownMeta {
     paragraphs.push(trimmed);
     if (paragraphs.join('\n').length > 1200) break;
   }
-  content = paragraphs.join('\n');
+  const content = paragraphs.join('\n');
 
   return { title, author, content };
 }
@@ -112,6 +106,7 @@ async function loadImagesFromDir(dir: string): Promise<string[]> {
 }
 
 interface WeChatBrowserOptions {
+  accountName?: string;
   title?: string;
   content?: string;
   images?: string[];
@@ -129,6 +124,7 @@ export async function postToWeChat(options: WeChatBrowserOptions): Promise<void>
   let title = options.title || '';
   let content = options.content || '';
   let images = options.images || [];
+  if (options.imagesDir && images.length) throw new Error('Use either --images or --image, not both');
 
   if (options.markdownFile) {
     const absPath = path.isAbsolute(options.markdownFile) ? options.markdownFile : path.resolve(process.cwd(), options.markdownFile);
@@ -160,7 +156,7 @@ export async function postToWeChat(options: WeChatBrowserOptions): Promise<void>
 
   if (!title) throw new Error('Title is required (use --title or --markdown)');
   if (!content) throw new Error('Content is required (use --content or --markdown)');
-  if (images.length === 0) throw new Error('At least one image is required (use --image or --images)');
+  checkGallerySize(images.length);
 
   for (const img of images) {
     if (!fs.existsSync(img)) throw new Error(`Image not found: ${img}`);
@@ -171,33 +167,17 @@ export async function postToWeChat(options: WeChatBrowserOptions): Promise<void>
 
   console.log(`[wechat-browser] Launching Chrome (profile: ${profileDir})`);
 
-  const launched = await launchChrome(WECHAT_URL, profileDir, chromePath);
-  const chrome = launched.chrome;
-
-  let cdp: CdpConnection | null = null;
+  const { cdp } = await launchChrome(WECHAT_URL, profileDir, chromePath);
 
   try {
-    cdp = launched.cdp;
-
-    const targets = await cdp.send<{ targetInfos: Array<{ targetId: string; url: string; type: string }> }>('Target.getTargets');
-    let pageTarget = targets.targetInfos.find((t) => t.type === 'page' && t.url.includes('mp.weixin.qq.com'));
-
-    if (!pageTarget) {
-      const { targetId } = await cdp.send<{ targetId: string }>('Target.createTarget', { url: WECHAT_URL });
-      pageTarget = { targetId, url: WECHAT_URL, type: 'page' };
-    }
-
-    let { sessionId } = await cdp.send<{ sessionId: string }>('Target.attachToTarget', { targetId: pageTarget.targetId, flatten: true });
-
-    await cdp.send('Page.enable', {}, { sessionId });
-    await cdp.send('Runtime.enable', {}, { sessionId });
-    await cdp.send('DOM.enable', {}, { sessionId });
+    const home = await openArticleHome(cdp, WECHAT_URL);
+    let sessionId = home.sessionId;
 
     console.log('[wechat-browser] Waiting for page load...');
     await sleep(3000);
 
     const checkLoginStatus = async (): Promise<boolean> => {
-      const result = await cdp!.send<{ result: { value: string } }>('Runtime.evaluate', {
+      const result = await cdp.send<{ result: { value: string } }>('Runtime.evaluate', {
         expression: `window.location.href`,
         returnByValue: true,
       }, { sessionId });
@@ -236,9 +216,10 @@ export async function postToWeChat(options: WeChatBrowserOptions): Promise<void>
     console.log(`[wechat-browser] Menu items: ${menuResult.result.value}`);
 
     const getTargets = async () => {
-      return await cdp!.send<{ targetInfos: Array<{ targetId: string; url: string; type: string }> }>('Target.getTargets');
+      return await cdp.send<{ targetInfos: Array<{ targetId: string; url: string; type: string }> }>('Target.getTargets');
     };
 
+    await verifyHomeAccount(options.accountName, expression => evaluate(home, expression));
     const initialTargets = await getTargets();
     const initialIds = new Set(initialTargets.targetInfos.map(t => t.targetId));
     console.log(`[wechat-browser] Initial targets count: ${initialTargets.targetInfos.length}`);
@@ -290,90 +271,39 @@ export async function postToWeChat(options: WeChatBrowserOptions): Promise<void>
     console.log('[wechat-browser] Waiting for editor...');
     await sleep(3000);
 
-    const waitForEditor = async (): Promise<{ targetId: string; isNewTab: boolean } | null> => {
-      const start = Date.now();
-
-      while (Date.now() - start < 30_000) {
-        const targets = await getTargets();
-        const pageTargets = targets.targetInfos.filter(t => t.type === 'page');
-
-        for (const t of pageTargets) {
-          console.log(`[wechat-browser] Target: ${t.url}`);
-        }
-
-        const newTab = pageTargets.find(t => !initialIds.has(t.targetId) && t.url.includes('mp.weixin.qq.com'));
-        if (newTab) {
-          console.log(`[wechat-browser] Found new tab: ${newTab.url}`);
-          return { targetId: newTab.targetId, isNewTab: true };
-        }
-
-        const editorTab = pageTargets.find(t => t.url.includes('appmsg'));
-        if (editorTab) {
-          console.log(`[wechat-browser] Found editor tab: ${editorTab.url}`);
-          return { targetId: editorTab.targetId, isNewTab: !initialIds.has(editorTab.targetId) };
-        }
-
-        const currentUrl = await cdp!.send<{ result: { value: string } }>('Runtime.evaluate', {
-          expression: `window.location.href`,
-          returnByValue: true,
-        }, { sessionId });
-        console.log(`[wechat-browser] Current page URL: ${currentUrl.result.value}`);
-
-        if (currentUrl.result.value.includes('appmsg')) {
-          console.log(`[wechat-browser] Current page navigated to editor`);
-          return { targetId: pageTarget!.targetId, isNewTab: false };
-        }
-
-        await sleep(1000);
-      }
-      return null;
-    };
-
-    const editorInfo = await waitForEditor();
-    if (!editorInfo) {
-      const finalTargets = await getTargets();
-      console.log(`[wechat-browser] Final targets: ${finalTargets.targetInfos.filter(t => t.type === 'page').map(t => t.url).join(', ')}`);
-      throw new Error('Editor not found.');
+    const targetId = await waitForNewEditor(cdp, initialIds, home.targetId, 'image-text');
+    if (targetId !== home.targetId) {
+      const editor = await cdp.send<{ sessionId: string }>('Target.attachToTarget', { targetId, flatten: true });
+      sessionId = editor.sessionId;
+      for (const domain of ['Page', 'Runtime', 'DOM']) await cdp.send(domain + '.enable', {}, { sessionId });
     }
-
-    if (editorInfo.isNewTab) {
-      console.log('[wechat-browser] Switching to editor tab...');
-      const editorSession = await cdp.send<{ sessionId: string }>('Target.attachToTarget', { targetId: editorInfo.targetId, flatten: true });
-      sessionId = editorSession.sessionId;
-
-      await cdp.send('Page.enable', {}, { sessionId });
-      await cdp.send('Runtime.enable', {}, { sessionId });
-      await cdp.send('DOM.enable', {}, { sessionId });
-    } else {
-      console.log('[wechat-browser] Editor opened in current page');
-    }
-
-    await cdp.send('Page.enable', {}, { sessionId });
-    await cdp.send('Runtime.enable', {}, { sessionId });
-    await cdp.send('DOM.enable', {}, { sessionId });
-
     await sleep(2000);
+    async function readEditor<T>(expression: string): Promise<T> {
+      const response = await cdp.send<{ result?: { value?: T }; exceptionDetails?: unknown }>(
+        'Runtime.evaluate', { expression, returnByValue: true }, { sessionId });
+      if (response.exceptionDetails || response.result?.value === undefined) throw new Error('Cannot verify image-text editor fields');
+      return response.result.value;
+    }
+    assertNewEditorUrl(await readEditor<string>('location.href'), 'image-text');
+    if (await readEditor(emptyEditorExpression('image-text')) !== true) throw new Error('Expected an empty new image-text editor');
 
     console.log('[wechat-browser] Uploading all images at once...');
     const absolutePaths = images.map(p => path.isAbsolute(p) ? p : path.resolve(process.cwd(), p));
     console.log(`[wechat-browser] Images: ${absolutePaths.join(', ')}`);
+
+    const readUploadStatus = async (expression: string) => {
+      const response = await cdp.send<{ result?: { value?: ImageUploadStatus }; exceptionDetails?: unknown }>(
+        'Runtime.evaluate', { expression, returnByValue: true }, { sessionId });
+      if (response.exceptionDetails || !response.result?.value) throw new Error('Cannot read image upload status');
+      return response.result.value;
+    };
+    await waitForImageUploads(0, readUploadStatus);
 
     // --- PRIMARY approach: intercept file chooser dialog ---
     let uploadSuccess = false;
     try {
       console.log('[wechat-browser] [primary] Enabling file chooser interception...');
       await cdp.send('Page.setInterceptFileChooserDialog', { enabled: true }, { sessionId });
-
-      // Set up listener for file chooser opened event BEFORE clicking
-      const fileChooserPromise = new Promise<{ backendNodeId: number; mode: string }>((resolve, reject) => {
-        const timeout = setTimeout(() => reject(new Error('File chooser dialog not opened within 10s')), 10_000);
-        cdp!.on('Page.fileChooserOpened', (params: unknown) => {
-          clearTimeout(timeout);
-          const p = params as { backendNodeId: number; mode: string };
-          console.log(`[wechat-browser] [primary] File chooser opened: backendNodeId=${p.backendNodeId}, mode=${p.mode}`);
-          resolve(p);
-        });
-      });
 
       // Trigger file chooser by calling .click() on the file input with userGesture
       const fileInputSelectors = [
@@ -385,37 +315,35 @@ export async function postToWeChat(options: WeChatBrowserOptions): Promise<void>
       ];
 
       console.log('[wechat-browser] [primary] Clicking file input via JS .click() with userGesture...');
-      const clickResult = await cdp.send<{ result: { value: string } }>('Runtime.evaluate', {
-        expression: `
-          (function() {
-            const selectors = ${JSON.stringify(fileInputSelectors)};
-            for (const sel of selectors) {
-              const el = document.querySelector(sel);
-              if (el) {
-                el.click();
-                return JSON.stringify({ clicked: sel });
+      const chooser = await chooseUploadFile(cdp, async () => {
+        const clickResult = await cdp.send<{ result: { value: string } }>('Runtime.evaluate', {
+          expression: `
+            (function() {
+              const selectors = ${JSON.stringify(fileInputSelectors)};
+              for (const sel of selectors) {
+                const el = document.querySelector(sel);
+                if (el) {
+                  el.click();
+                  return JSON.stringify({ clicked: sel });
+                }
               }
-            }
-            const debug = [];
-            document.querySelectorAll('input[type=file]').forEach((inp, i) => {
-              debug.push({ i, accept: inp.accept, multiple: inp.multiple, parentClass: inp.parentElement?.className?.slice(0, 60) });
-            });
-            return JSON.stringify({ error: 'no file input found', fileInputs: debug });
-          })()
-        `,
-        returnByValue: true,
-        userGesture: true,
-      }, { sessionId });
-      console.log(`[wechat-browser] [primary] Click result: ${clickResult.result.value}`);
+              const debug = [];
+              document.querySelectorAll('input[type=file]').forEach((inp, i) => {
+                debug.push({ i, accept: inp.accept, multiple: inp.multiple, parentClass: inp.parentElement?.className?.slice(0, 60) });
+              });
+              return JSON.stringify({ error: 'no file input found', fileInputs: debug });
+            })()
+          `,
+          returnByValue: true,
+          userGesture: true,
+        }, { sessionId });
+        console.log(`[wechat-browser] [primary] Click result: ${clickResult.result.value}`);
 
-      const clickStatus = JSON.parse(clickResult.result.value);
-      if (clickStatus.error) {
-        throw new Error(`File input not found: ${clickStatus.error}`);
-      }
-
-      // Wait for the file chooser event
-      console.log('[wechat-browser] [primary] Waiting for file chooser dialog...');
-      const chooser = await fileChooserPromise;
+        const clickStatus = JSON.parse(clickResult.result.value);
+        if (clickStatus.error) {
+          throw new Error(`File input not found: ${clickStatus.error}`);
+        }
+      });
 
       console.log(`[wechat-browser] [primary] Setting files via backendNodeId=${chooser.backendNodeId}...`);
       await cdp.send('DOM.setFileInputFiles', {
@@ -481,173 +409,28 @@ export async function postToWeChat(options: WeChatBrowserOptions): Promise<void>
 
     // Wait for images to upload
     console.log('[wechat-browser] Waiting for images to upload...');
-    const targetCount = absolutePaths.length;
-    for (let i = 0; i < 30; i++) {
-      await sleep(2000);
-      const uploadCheck = await cdp.send<{ result: { value: string } }>('Runtime.evaluate', {
-        expression: `
-          JSON.stringify({
-            uploaded: document.querySelectorAll('.weui-desktop-upload__thumb, .pic_item, [class*=upload_thumb], [class*="pic_item"], [class*="upload__thumb"]').length,
-            loading: document.querySelectorAll('[class*="upload_loading"], [class*="uploading"], .weui-desktop-upload__loading').length
-          })
-        `,
-        returnByValue: true,
-      }, { sessionId });
-      const status = JSON.parse(uploadCheck.result.value);
-      console.log(`[wechat-browser] Upload progress: ${status.uploaded}/${targetCount} (loading: ${status.loading})`);
-      if (status.uploaded >= targetCount) break;
-    }
+    const uploadedImages = await waitForImageUploads(absolutePaths.length, readUploadStatus);
 
-    console.log('[wechat-browser] Filling title...');
-    await cdp.send('Runtime.evaluate', {
-      expression: `
-        const titleInput = document.querySelector('#title');
-        if (titleInput) {
-          titleInput.value = ${JSON.stringify(title)};
-          titleInput.dispatchEvent(new Event('input', { bubbles: true }));
-        } else {
-          throw new Error('Title input not found');
-        }
-      `,
-    }, { sessionId });
+    await readEditor(imageTextFields(title, content, true));
     await sleep(500);
-
-    console.log('[wechat-browser] Filling content...');
-    // Try ProseMirror editor first (new WeChat UI), then fallback to old editor
-    const contentResult = await cdp.send<{ result: { value: string } }>('Runtime.evaluate', {
-      expression: `
-        (function() {
-          const contentHtml = ${JSON.stringify('<p>' + content.split('\n').filter(l => l.trim()).join('</p><p>') + '</p>')};
-
-          // New UI: ProseMirror contenteditable
-          const pm = document.querySelector('.ProseMirror[contenteditable=true]');
-          if (pm) {
-            pm.innerHTML = contentHtml;
-            pm.dispatchEvent(new Event('input', { bubbles: true }));
-            return 'ProseMirror: content set, length=' + pm.textContent.length;
-          }
-
-          // Old UI: .js_pmEditorArea
-          const oldEditor = document.querySelector('.js_pmEditorArea');
-          if (oldEditor) {
-            return JSON.stringify({ type: 'old', x: oldEditor.getBoundingClientRect().x + 50, y: oldEditor.getBoundingClientRect().y + 20 });
-          }
-
-          return 'editor_not_found';
-        })()
-      `,
-      returnByValue: true,
-    }, { sessionId });
-
-    const contentStatus = contentResult.result.value;
-    console.log(`[wechat-browser] Content result: ${contentStatus}`);
-
-    if (contentStatus === 'editor_not_found') {
-      throw new Error('Content editor not found');
-    }
-
-    // Fallback: old editor uses keyboard simulation
-    if (contentStatus.startsWith('{')) {
-      const editorClickPos = JSON.parse(contentStatus);
-      if (editorClickPos.type === 'old') {
-        console.log('[wechat-browser] Using old editor with keyboard simulation...');
-        await cdp.send('Input.dispatchMouseEvent', {
-          type: 'mousePressed',
-          x: editorClickPos.x,
-          y: editorClickPos.y,
-          button: 'left',
-          clickCount: 1,
-        }, { sessionId });
-        await sleep(50);
-        await cdp.send('Input.dispatchMouseEvent', {
-          type: 'mouseReleased',
-          x: editorClickPos.x,
-          y: editorClickPos.y,
-          button: 'left',
-          clickCount: 1,
-        }, { sessionId });
-        await sleep(300);
-
-        const lines = content.split('\n');
-        for (let i = 0; i < lines.length; i++) {
-          const line = lines[i];
-          if (line!.length > 0) {
-            await cdp.send('Input.insertText', { text: line }, { sessionId });
-          }
-          if (i < lines.length - 1) {
-            await cdp.send('Input.dispatchKeyEvent', {
-              type: 'keyDown',
-              key: 'Enter',
-              code: 'Enter',
-              windowsVirtualKeyCode: 13,
-            }, { sessionId });
-            await cdp.send('Input.dispatchKeyEvent', {
-              type: 'keyUp',
-              key: 'Enter',
-              code: 'Enter',
-              windowsVirtualKeyCode: 13,
-            }, { sessionId });
-          }
-          await sleep(50);
-        }
-        console.log('[wechat-browser] Content typed via keyboard.');
-      }
-    }
-    await sleep(500);
+    await readEditor(imageTextFields(title, content, false));
 
     if (submit) {
       console.log('[wechat-browser] Saving as draft...');
-      const submitResult = await cdp.send<{ result: { value: string } }>('Runtime.evaluate', {
-        expression: `
-          (function() {
-            // Try new UI: find button by text
-            const allBtns = document.querySelectorAll('button');
-            for (const btn of allBtns) {
-              const text = btn.textContent?.trim();
-              if (text === '保存为草稿') {
-                btn.click();
-                return 'clicked:保存为草稿';
-              }
-            }
-            // Fallback: old UI selector
-            const oldBtn = document.querySelector('#js_submit');
-            if (oldBtn) {
-              oldBtn.click();
-              return 'clicked:#js_submit';
-            }
-            // List available buttons for debugging
-            const btnTexts = [];
-            allBtns.forEach(b => {
-              const t = b.textContent?.trim();
-              if (t && t.length < 20) btnTexts.push(t);
-            });
-            return 'not_found:' + btnTexts.join(',');
-          })()
-        `,
-        returnByValue: true,
-      }, { sessionId });
-      console.log(`[wechat-browser] Submit result: ${submitResult.result.value}`);
-      await sleep(3000);
-
-      // Verify save success by checking for toast
-      const toastCheck = await cdp.send<{ result: { value: string } }>('Runtime.evaluate', {
-        expression: `
-          const toasts = document.querySelectorAll('.weui-desktop-toast, [class*=toast]');
-          const msgs = [];
-          toasts.forEach(t => { const text = t.textContent?.trim(); if (text) msgs.push(text); });
-          JSON.stringify(msgs);
-        `,
-        returnByValue: true,
-      }, { sessionId });
-      console.log(`[wechat-browser] Toast messages: ${toastCheck.result.value}`);
+      await saveDraftWithToast(async expression => {
+        const { result, exceptionDetails } = await cdp.send<{
+          result?: { value?: unknown }; exceptionDetails?: unknown;
+        }>('Runtime.evaluate', { expression, returnByValue: true }, { sessionId });
+        if (exceptionDetails || result?.value === undefined) throw new Error('Cannot read draft save status');
+        return result.value;
+      }, { allowUnscoped: true });
+      await verifySavedGallery(readEditor, () => cdp.send('Page.reload', {}, { sessionId }), uploadedImages, title, content);
       console.log('[wechat-browser] Draft saved!');
     } else {
       console.log('[wechat-browser] Article composed (preview mode). Add --submit to save as draft.');
     }
   } finally {
-    if (cdp) {
-      cdp.close();
-    }
+    cdp.close();
     console.log('[wechat-browser] Done. Browser window left open.');
   }
 }
@@ -692,32 +475,31 @@ async function main(): Promise<void> {
 
   for (let i = 0; i < args.length; i++) {
     const arg = args[i]!;
-    if (arg === '--image' && args[i + 1]) {
-      images.push(args[++i]!);
-    } else if (arg === '--images' && args[i + 1]) {
-      imagesDir = args[++i];
-    } else if (arg === '--title' && args[i + 1]) {
-      title = args[++i];
-    } else if (arg === '--content' && args[i + 1]) {
-      content = args[++i];
-    } else if (arg === '--markdown' && args[i + 1]) {
-      markdownFile = args[++i];
+    const value = () => browserOptionValue(arg, args[++i]);
+    if (arg === '--image') {
+      images.push(value());
+    } else if (arg === '--images') {
+      imagesDir = value();
+    } else if (arg === '--title') {
+      title = value();
+    } else if (arg === '--content') {
+      content = value();
+    } else if (arg === '--markdown') {
+      markdownFile = value();
     } else if (arg === '--submit') {
       submit = true;
-    } else if (arg === '--profile' && args[i + 1]) {
-      profileDir = args[++i];
-    } else if (arg === '--account' && args[i + 1]) {
-      accountAlias = args[++i];
-    }
+    } else if (arg === '--profile') {
+      profileDir = value();
+    } else if (arg === '--account' || arg.startsWith('--account=')) {
+      accountAlias = requireAccountAlias(arg === '--account' ? value() : arg.slice("--account=".length), accountAlias);
+    } else throw new Error("Unknown browser option: " + arg);
   }
 
   const extConfig = loadWechatExtendConfig();
   const resolved = resolveAccount(extConfig, accountAlias);
   if (resolved.name) console.log(`[wechat-browser] Account: ${resolved.name} (${resolved.alias})`);
 
-  if (!profileDir && resolved.alias) {
-    profileDir = resolved.chrome_profile_path || getAccountProfileDir(resolved.alias);
-  }
+  profileDir = profileDir || resolved.chrome_profile_path || (resolved.alias ? getAccountProfileDir(resolved.alias) : undefined);
 
   if (!markdownFile && !title) {
     console.error('Error: --title or --markdown is required');
@@ -732,7 +514,7 @@ async function main(): Promise<void> {
     process.exit(1);
   }
 
-  await postToWeChat({ title, content, images: images.length > 0 ? images : undefined, imagesDir, markdownFile, submit, profileDir });
+  await postToWeChat({ accountName: browserAccountName(extConfig, resolved), title, content, images: images.length > 0 ? images : undefined, imagesDir, markdownFile, submit, profileDir });
 }
 
 await main().catch((err) => {
