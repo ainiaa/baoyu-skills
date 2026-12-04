@@ -687,7 +687,7 @@ npx skills add ainiaa/baoyu-skills --skill wechat-post-editor
 
 | 方式 | 速度 | 要求 |
 |------|------|------|
-| 浏览器（默认） | 慢 | Chrome，登录会话 |
+| Ego（默认） | 通过编辑器操作 | Ego 和已登录的公众号会话 |
 | API | 快 | API 凭证（本机 IP 在公众号白名单内） |
 | 远程 API | 快 | API 凭证 + 一台 IP 在公众号白名单内、可 SSH 登录的服务器 |
 
@@ -705,7 +705,7 @@ WECHAT_APP_SECRET=你的AppSecret
 3. 添加开发密钥，复制 AppID 和 AppSecret
 4. 将你操作的机器 IP 加入白名单
 
-**浏览器方式**（无需 API 配置）：需已安装 Google Chrome，首次运行需扫码登录（登录状态会保存）
+**Ego 方式**使用已登录的公众号编辑器，并在同一个 Ego 空间渲染未缓存的 Mermaid 图。排版预览和草稿操作见 [Ego 工作流](./skills/wechat-post-editor/references/ego-posting.md)。
 
 **远程 API 方式**（适用于本机 IP 不在公众号白名单内的情况）：通过 SSH SOCKS5 动态端口转发，将对 `api.weixin.qq.com` 的 HTTPS 调用转发到 IP 在白名单内的服务器上。Markdown 渲染、图片处理、草稿组装仍在本地完成；远端不会落任何文件，`AppSecret` 不会离开本地进程。仅支持 SSH 密钥认证，且只接受类型化的 `remote_publish_*` 配置项，不透传任意 ssh 选项。在 EXTEND.md 中配置 `remote_publish_host` 等字段后，发布时加上 `--remote`（或将 `default_publish_method` 设为 `remote-api`）。
 
@@ -735,7 +735,7 @@ accounts:
     app_secret: 你的微信 AppSecret
   - name: AI 工具集
     alias: ai-tools
-    default_publish_method: browser
+    default_publish_method: ego
     default_author: AI 工具集
     need_open_comment: 1
     only_fans_can_comment: 0

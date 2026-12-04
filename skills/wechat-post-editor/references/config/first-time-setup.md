@@ -51,15 +51,15 @@ options:
 header: "Method"
 question: "Default publishing method?"
 options:
-  - label: "browser (Recommended)"
-    description: "Uses a signed-in editor, with an optional fixed-egress fallback for eligible new drafts"
+  - label: "ego (Recommended)"
+    description: "Uses the signed-in Ego editor, with an optional fixed-egress fallback for eligible new drafts"
   - label: "api"
     description: "Requires API credentials and an allowlisted local public egress IP"
   - label: "remote-api"
     description: "Fast, tunnels WeChat API calls through SSH to a server whose IP is on the WeChat allowlist"
 ```
 
-If `remote-api` is chosen, or the user wants it as a fallback from `browser`, configure `remote_publish_host` and the SSH user and identity file when needed. The fallback also requires API credentials and the server's public egress IP in WeChat's allowlist.
+If `remote-api` is chosen, or the user wants it as a fallback from `ego`, configure `remote_publish_host` and the SSH user and identity file when needed. The fallback also requires API credentials and the server's public egress IP in WeChat's allowlist.
 
 ### Question 4: Default Author
 
@@ -128,13 +128,13 @@ options:
 ```md
 default_theme: [default/grace/simple/modern]
 default_color: [preset name, hex, or empty for theme default]
-default_publish_method: [api/browser/remote-api]
+default_publish_method: [ego/api/remote-api]
 default_author: [author name or empty]
 need_open_comment: [1/0]
 only_fans_can_comment: [1/0]
 chrome_profile_path:
 
-# Remote API settings for browser fallback or explicit remote-api use.
+# Remote API settings for Ego fallback or explicit remote-api use.
 remote_publish_host:
 remote_publish_user:
 remote_publish_port:
@@ -157,7 +157,7 @@ accounts:
   - name: [display name]
     alias: [short key, e.g. "baoyu"]
     default: true
-    default_publish_method: [api/browser/remote-api]
+    default_publish_method: [ego/api/remote-api]
     default_author: [author name]
     need_open_comment: [1/0]
     only_fans_can_comment: [1/0]
@@ -169,7 +169,7 @@ accounts:
     remote_publish_identity_file:
   - name: [second account name]
     alias: [short key, e.g. "ai-tools"]
-    default_publish_method: [api/browser/remote-api]
+    default_publish_method: [ego/api/remote-api]
     default_author: [author name]
     need_open_comment: [1/0]
     only_fans_can_comment: [1/0]

@@ -23,6 +23,22 @@ test('rejects an explicit unknown account instead of taking the global profile',
   assert.throws(() => resolveAccount({ chrome_profile_path: '/example/global' }, 'wrok'), /unknown wechat account/i);
 });
 
+test('defaults to Ego and resolves legacy browser settings at either account scope', () => {
+  assert.equal(resolveAccount({}).default_publish_method, 'ego');
+  assert.equal(resolveAccount({ default_publish_method: 'browser' }).default_publish_method, 'ego');
+  const config = {
+    default_publish_method: 'remote-api',
+    accounts: [
+      { name: 'Legacy editor', alias: 'editor', default_publish_method: 'browser' },
+      { name: 'Direct API', alias: 'direct', default_publish_method: 'api' },
+      { name: 'Inherited', alias: 'inherited' },
+    ],
+  };
+  assert.equal(resolveAccount(config, 'editor').default_publish_method, 'ego');
+  assert.equal(resolveAccount(config, 'direct').default_publish_method, 'api');
+  assert.equal(resolveAccount(config, 'inherited').default_publish_method, 'remote-api');
+});
+
 test('declaration defaults load and account false overrides global true', async (t) => {
   const root = await makeTempDir('wechat-declaration-config-');
   t.after(() => fs.rm(root, { recursive: true, force: true }));

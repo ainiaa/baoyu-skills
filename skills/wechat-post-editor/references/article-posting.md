@@ -1,6 +1,8 @@
 # Article Posting (文章发表)
 
-## Usage
+## Chrome article commands
+
+For an explicit Chrome request. The [Ego workflow](ego-posting.md) is the default.
 
 ```bash
 ${BUN_X} ./scripts/wechat-article.ts --markdown article.md --submit
@@ -14,6 +16,7 @@ ${BUN_X} ./scripts/wechat-article.ts --markdown article.md --theme grace --autho
 | `--markdown <path>` | Markdown file to convert and post |
 | `--theme <name>` | Theme: default, grace, simple, modern |
 | `--no-cite` | Keep ordinary external links inline instead of converting them to bottom citations (default: convert) |
+| `--render-mermaid-with-chrome` | Explicitly allow the Chrome renderer for uncached Mermaid diagrams |
 | `--title <text>` | Override title (auto-extracted from markdown) |
 | `--author <name>` | Author name |
 | `--summary <text>` | Article summary |
@@ -49,7 +52,7 @@ HTML image paths resolve relative to the input file. Browser article mode upload
 1. **Parse**: Images in markdown are replaced with `WECHATIMGPH_N`
 2. **Render**: HTML is generated with placeholders in text
 3. **Paste**: HTML content is pasted into WeChat editor
-4. **Replace**: for each placeholder — select it, scroll into view, Backspace to delete, paste the image from clipboard
+4. **Replace**: for each placeholder — select it, scroll into view, Backspace to delete, upload the matching file using the native image picker
 
 ## Scripts
 
@@ -57,13 +60,12 @@ HTML image paths resolve relative to the input file. Browser article mode upload
 |--------|---------|
 | `wechat-article.ts` | Main article publishing script |
 | `md-to-wechat.ts` | Markdown to HTML with placeholders |
-| `md/render.ts` | Markdown rendering with themes |
 
 # Existing drafts
 
 ## Update part of an existing draft
 
-1. Use the user's selected driver. For Ego, run `ego-browser skill`, open or resume the authorized Agent Space and take a read-only snapshot. Confirm the visible account, exact title and numeric `appmsgid` in the existing editor. When Chrome reports a busy session or a connection timeout and Ego is authorized, attempt this read in Ego and report its actual result. Respect explicit site or account restrictions when choosing a driver. After a save attempt with an unknown result, read back that draft before any further write, including when changing drivers.
+1. Default to Ego. Run `ego-browser skill`, resume the authorized Agent Space and take a read-only snapshot. Confirm the visible account, exact title and numeric `appmsgid` in the existing editor. Use Chrome/CDP only when the user explicitly requests it. After a save attempt with an unknown result, read back that draft before any further write, including when changing drivers.
 2. Save a private pre-edit snapshot of the target draft and its observed settings. Capture the article body and ordered image and link targets, title, summary, author, cover and crops, comments, originality and original author, creation source, collection and the 「阅读原文」 link if set. Gather actual state from the editor or matched read-only evidence. If a setting that must be preserved cannot be established, report it before editing. WeChat can autosave editor input. Check identity and compare the current snapshot with the backup before the first edit.
 3. In the body editor only, locate the exact old text or contiguous footer once. Select the smallest range, check the selected text, then edit through the keyboard or native editor controls. For an existing footer, edit the signature and heading in place and keep the retained link nodes with their original targets. Remove only the specified entries. If the range is ambiguous or the editor strips a retained link, stop and inspect the same draft against the backup. Compare the edited body with the backup after excluding the authorized range, and check the settings again.
 4. Confirm the visible button identifies a draft save, click it once, and reopen the same draft to verify the expected body and retained link targets, ordered images and settings. Allow bounded read-only retries if the first reopen still shows the exact pre-edit draft. A timeout means the save result is unknown. Keep the existing editor and its backup available for inspection.
@@ -168,7 +170,7 @@ represented by the supplied selectors.
 
 | What failed | Next action | What it can complete |
 | --- | --- | --- |
-| Ego itself fails to control the page and the account and site allow automation | Use Playwright with a dedicated persistent profile and repeat the same draft workflow. Confirm the account, title and ID, append with the visible editor controls, save once, and reopen to verify. | The switch replaces the browser driver. It needs its own live test and the same checks for links and settings. |
+| Ego cannot continue | Inspect or hand off the same Ego space. Resume after the user restores access, or use the offline link export below. | Keeps the draft in the same account without starting another browser. |
 | The editor is unavailable and the user selects the fixed-egress API | Run the read-only preview for the API draft ID and index. Update only after confirming that originality, creation source and collection are all absent. | Updates 「阅读原文」 and appends historical article links to the same eligible draft. |
 | Automated access is unavailable, but the account owner can use the editor | Generate the HTML below. Copy the rendered block and paste it at the end of the existing article. Verify that the editor preserved the links, and save the same draft. | The tool prepares the entire block offline. The account owner completes the paste and save. |
 | A save was attempted but its result is unknown | Read the same draft before attempting another write. If the complete block is already there, verify it. If the block is partial, reconcile it in place. | Prevents a second append or a duplicate draft. |

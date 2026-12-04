@@ -1,6 +1,6 @@
 # Image-Text Posting (贴图发表, formerly 图文)
 
-WeChat renamed "图文" to "贴图" in the Official Account menu (2026).
+The Official Account menu labels image-text posts 「贴图」. Use the [Ego image-text workflow](ego-posting.md#image-text-draft-贴图) by default. The commands below apply to explicit Chrome requests.
 
 ## Usage
 

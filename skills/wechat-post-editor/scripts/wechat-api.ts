@@ -6,6 +6,7 @@ import path from "node:path";
 import { runBunScript } from "./wechat-bun.ts";
 import { fileURLToPath } from "node:url";
 import { parseArgs as parseOptions } from "node:util";
+import { openEgoPreview, parseEgoSpaceId } from "./wechat-ego-artifacts.ts";
 import {
   loadWechatExtendConfig,
   requireAccountAlias,
@@ -397,6 +398,8 @@ function renderMarkdownWithPlaceholders(
   color?: string,
   citeStatus: boolean = true,
   title?: string,
+  renderMermaidWithChrome: boolean = false,
+  egoSpaceId?: number,
 ): MarkdownRenderResult {
   const __filename = fileURLToPath(import.meta.url);
   const __dirname = path.dirname(__filename);
@@ -408,6 +411,8 @@ function renderMarkdownWithPlaceholders(
   if (theme) args.push("--theme", theme);
   if (color) args.push("--color", color);
   if (!citeStatus) args.push("--no-cite");
+  if (renderMermaidWithChrome) args.push("--render-mermaid-with-chrome");
+  if (egoSpaceId) args.push("--ego-space", String(egoSpaceId));
 
   console.error(`[wechat-api] Rendering markdown with placeholders via md-to-wechat: ${theme}${color ? `, color: ${color}` : ""}, citeStatus: ${citeStatus}`);
   const result = runBunScript(args, {
@@ -455,6 +460,10 @@ Options:
   --cover <path>      Cover image path (local or URL)
   --account <alias>   Select account by alias (for multi-account setups)
   --no-cite           Disable bottom citations for ordinary external links in markdown mode
+  --render-mermaid-with-chrome  Allow Chrome to render uncached Mermaid diagrams
+  --ego-space <id>    Use this active Ego space for uncached Mermaid diagrams
+  --preview           Open an Ego layout preview (requires --dry-run and --ego-space)
+  --direct            Use the direct API even when the account defaults to a fixed egress
   --dry-run           Parse and render only, don't publish
   --remote            Route WeChat API calls via SSH SOCKS5 tunnel to a whitelisted server
   --remote-host <h>   Remote server host (implies --remote)
@@ -514,7 +523,11 @@ interface CliArgs {
   cover?: string;
   account?: string;
   citeStatus: boolean;
+  renderMermaidWithChrome: boolean;
+  egoSpaceId?: number;
+  preview: boolean;
   dryRun: boolean;
+  direct: boolean;
   remote: boolean;
   remoteHost?: string;
   remoteUser?: string;
@@ -537,7 +550,10 @@ function parseArgs(argv: string[]): CliArgs {
     articleType: "news",
     theme: "default",
     citeStatus: true,
+    renderMermaidWithChrome: false,
+    preview: false,
     dryRun: false,
+    direct: false,
     remote: false,
   };
 
@@ -582,8 +598,16 @@ function parseArgs(argv: string[]): CliArgs {
       args.citeStatus = true;
     } else if (arg === "--no-cite") {
       args.citeStatus = false;
+    } else if (arg === "--render-mermaid-with-chrome") {
+      args.renderMermaidWithChrome = true;
+    } else if (arg === "--ego-space") {
+      args.egoSpaceId = parseEgoSpaceId(value());
+    } else if (arg === "--preview") {
+      args.preview = true;
     } else if (arg === "--dry-run") {
       args.dryRun = true;
+    } else if (arg === "--direct") {
+      args.direct = true;
     } else if (arg === "--remote") {
       args.remote = true;
     } else if (arg === "--remote-host") {
@@ -633,6 +657,9 @@ function parseArgs(argv: string[]): CliArgs {
     }
   }
 
+  if (args.direct && args.remote) throw new Error('--direct cannot be combined with --remote or its options');
+  if (args.preview && !args.dryRun) throw new Error('--preview requires --dry-run');
+  if (args.preview && !args.egoSpaceId) throw new Error('--preview requires --ego-space <id>');
   if (!args.filePath) {
     console.error("Error: File path required");
     process.exit(1);
@@ -778,6 +805,8 @@ export async function runWechatApi(argv: string[], deps = existingDraftDependenc
 
   const extConfig = loadWechatExtendConfig();
   const resolved = resolveAccount(extConfig, args.account);
+  const useRemote = !args.direct && (args.remote || resolved.default_publish_method === "remote-api");
+  const method = useRemote ? "remote-api" : "api";
   const metadataPath = args.isHtml ? filePath.replace(/\.html$/i, '.md') : filePath;
   const declarationMetadata = fs.existsSync(metadataPath) && fs.statSync(metadataPath).isFile()
     ? parseFrontmatter(fs.readFileSync(metadataPath, 'utf8')).frontmatter : {};
@@ -823,7 +852,7 @@ export async function runWechatApi(argv: string[], deps = existingDraftDependenc
 
     assertGalleryFields(args.articleType, digest, sourceUrl);
     console.error(`[wechat-api] Theme: ${args.theme}${args.color ? `, color: ${args.color}` : ""}, citeStatus: ${args.citeStatus}`);
-    const rendered = renderMarkdownWithPlaceholders(filePath, args.theme, args.color, args.citeStatus, args.title);
+    const rendered = renderMarkdownWithPlaceholders(filePath, args.theme, args.color, args.citeStatus, args.title, args.renderMermaidWithChrome, args.egoSpaceId);
     htmlPath = rendered.htmlPath;
     contentImages = rendered.contentImages;
     if (!title) title = rendered.title;
@@ -858,7 +887,9 @@ export async function runWechatApi(argv: string[], deps = existingDraftDependenc
   if (!author && resolved.default_author) author = resolved.default_author;
 
   if (args.dryRun) {
+    const preview = args.preview ? await openEgoPreview(args.egoSpaceId, htmlPath, contentImages, filePath) : undefined;
     console.log(JSON.stringify({
+      method,
       articleType: args.articleType,
       title,
       author: author || undefined,
@@ -868,6 +899,7 @@ export async function runWechatApi(argv: string[], deps = existingDraftDependenc
       contentLength: htmlContent.length,
       placeholderImageCount: contentImages.length || undefined,
       account: resolved.alias || undefined,
+      preview,
     }, null, 2));
     return;
   }
@@ -892,9 +924,6 @@ export async function runWechatApi(argv: string[], deps = existingDraftDependenc
     ? path.resolve(process.cwd(), rawCoverPath)
     : rawCoverPath;
   const needNewsCoverFallback = args.articleType === "news" && !coverPath;
-
-  const useRemote = args.remote || resolved.default_publish_method === "remote-api";
-  const method = useRemote ? "remote-api" : "api";
 
   const publishWith = async (client: WechatClient): Promise<void> => {
     console.error("[wechat-api] Fetching access token...");

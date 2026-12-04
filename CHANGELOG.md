@@ -2,6 +2,12 @@
 
 English | [中文](./CHANGELOG.zh.md)
 
+## wechat-post-editor 0.1.1 - 2026-12-04
+
+- Use Ego by default for WeChat draft editing and keep the legacy `browser` preference compatible.
+- Render uncached Mermaid diagrams in the active Ego space and open Markdown or API dry-run layout previews there. Use local preview pages and avoid automatic Chrome launches.
+- Show the selected API route in dry-run output and let `--direct` override an account’s fixed-egress default.
+
 ## wechat-post-editor 0.1.0 - 2026-12-01
 
 - Give the maintained WeChat editor its own name, directory and version series.

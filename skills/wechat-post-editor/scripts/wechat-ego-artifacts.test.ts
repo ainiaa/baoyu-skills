@@ -1,0 +1,114 @@
+import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import test, { type TestContext } from 'node:test';
+
+function fixture(t: TestContext) {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'wechat-ego-artifacts-'));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const runtime = path.join(root, 'ego-browser');
+  const mock = path.join(root, 'mock.mjs');
+  const trace = path.join(root, 'trace');
+  fs.writeFileSync(runtime, '#!/bin/sh\n[ "$1" = nodejs ] || exit 5\nexec "$FIXTURE_NODE" "$FIXTURE_EGO"\n', { mode: 0o700 });
+  fs.writeFileSync(mock, `import assert from 'node:assert/strict';
+import { appendFileSync, readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+const log = message => appendFileSync(process.env.FIXTURE_TRACE, message + '\\n');
+if (!process.env.FIXTURE_RECEIPT_STDOUT) console.log = (...args) => console.error(...args);
+globalThis.taskSpace = async id => {
+  assert.equal(id, 7);
+  return { async newPage() {
+    log('newPage');
+    return {
+      label: 'p2', async close() { log('close'); },
+      async goto(url) {
+        const html = readFileSync(fileURLToPath(url), 'utf8');
+        assert.match(html, /Content-Security-Policy/);
+        assert.doesNotMatch(html, /<iframe|<script|http-equiv="refresh"/i);
+        if (process.env.FIXTURE_RASTER) assert.match(html, /data:image\\/png;base64/);
+        log('preview');
+      },
+      async cdp(method, args) {
+        if (method === 'Page.getFrameTree') return { frameTree: { frame: { id: 'fixture-frame' } } };
+        if (method === 'Page.setDocumentContent') {
+          assert.equal(args.frameId, 'fixture-frame');
+          assert.match(args.html, /nonce-wechat-mermaid/);
+          log('mermaid');
+          return {};
+        }
+        assert.equal(method, 'Page.captureScreenshot');
+        assert.equal(args.format, 'png');
+        return { data: 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jvosAAAAASUVORK5CYII=' };
+      },
+      async evaluate(fn, args) {
+        assert.match(fn.toString(), /securityLevel/);
+        assert.match(args.code, /graph TD/);
+        if (process.env.FIXTURE_RENDER_FAILURE) throw new Error('fixture render failed');
+        return { x: 0, y: 0, width: 10, height: 10 };
+      },
+    };
+  } };
+};
+await import('data:text/javascript;base64,' + Buffer.from(readFileSync(0)).toString('base64'));
+`);
+  const config = path.join(root, '.baoyu-skills', 'wechat-post-editor');
+  fs.mkdirSync(config, { recursive: true });
+  fs.writeFileSync(path.join(config, 'EXTEND.md'), 'default_publish_method: ego\n');
+  const run = (script: string, args: string[], extraEnv: NodeJS.ProcessEnv = {}) => spawnSync(process.execPath,
+    ['--import', import.meta.resolve('tsx'), path.join(import.meta.dirname, script), ...args], {
+      cwd: root, encoding: 'utf8', timeout: 20_000,
+      env: { ...process.env, PATH: `${root}${path.delimiter}${process.env.PATH}`, FIXTURE_NODE: process.execPath,
+        FIXTURE_EGO: mock, FIXTURE_TRACE: trace, ...extraEnv },
+    });
+  return { root, trace, run };
+}
+
+test('Markdown renders an uncached Mermaid image in the selected Ego space and previews it there', t => {
+  const { root, run, trace } = fixture(t);
+  fs.writeFileSync(path.join(root, 'post.md'), '# Diagram\n\n```mermaid\ngraph TD\nA --> B\n```\n');
+  const failure = run('md-to-wechat.ts', ['post.md', '--ego-space', '7'], { FIXTURE_RENDER_FAILURE: '1' });
+  assert.equal(failure.status, 1);
+  assert.match(failure.stderr, /Mermaid.*Ego/);
+  assert.equal(failure.stdout, '');
+  assert.equal(fs.readFileSync(trace, 'utf8'), 'newPage\nmermaid\nclose\n');
+  fs.unlinkSync(trace);
+  const prepared = run('md-to-wechat.ts', ['post.md', '--ego-space', '7']);
+  assert.equal(prepared.status, 0, prepared.stderr);
+  assert.equal(JSON.parse(prepared.stdout).contentImages.length, 1);
+  assert.equal(fs.readFileSync(trace, 'utf8'), 'newPage\nmermaid\nclose\n');
+  fs.unlinkSync(trace);
+  const preview = run('md-to-wechat.ts', ['post.md', '--ego-space', '7', '--preview'], { FIXTURE_RASTER: '1' });
+  assert.equal(preview.status, 0, preview.stderr);
+  assert.equal(JSON.parse(preview.stdout).preview.pageLabel, 'p2');
+  assert.equal(fs.readFileSync(trace, 'utf8'), 'newPage\npreview\n');
+});
+
+test('API preview opens only when requested and never permits preview mode to submit', t => {
+  const { root, run, trace } = fixture(t);
+  fs.writeFileSync(path.join(root, 'post.html'), '<title>Fixture</title><meta http-equiv="refresh" content="0;url=https://example.test/"><p>Body</p>');
+  const dryRun = run('wechat-api.ts', ['post.html', '--dry-run']);
+  assert.equal(dryRun.status, 0, dryRun.stderr);
+  assert.equal(fs.existsSync(trace), false);
+  const rejected = run('wechat-api.ts', ['post.html', '--ego-space', '7', '--preview']);
+  assert.equal(rejected.status, 1);
+  assert.match(rejected.stderr, /--preview requires --dry-run/);
+  assert.equal(fs.existsSync(trace), false);
+  const preview = run('wechat-api.ts', ['post.html', '--ego-space', '7', '--dry-run', '--preview'], { FIXTURE_RECEIPT_STDOUT: '1' });
+  assert.equal(preview.status, 0, preview.stderr);
+  assert.equal(JSON.parse(preview.stdout).preview.pageLabel, 'p2');
+  assert.equal(fs.readFileSync(trace, 'utf8'), 'newPage\npreview\n');
+});
+
+test('API Markdown preview forwards the active Ego space to Mermaid and then opens one layout tab', t => {
+  const { root, run, trace } = fixture(t);
+  fs.writeFileSync(path.join(root, 'post.md'), '# Diagram\n\n```mermaid\ngraph TD\nA --> B\n```\n');
+  const preview = run('wechat-api.ts', ['post.md', '--direct', '--ego-space', '7', '--dry-run', '--preview']);
+  assert.equal(preview.status, 0, preview.stderr);
+  const receipt = JSON.parse(preview.stdout);
+  assert.equal(receipt.method, 'api');
+  assert.equal(receipt.placeholderImageCount, 1);
+  assert.equal(receipt.preview.pageLabel, 'p2');
+  assert.equal(fs.readFileSync(trace, 'utf8'), 'newPage\nmermaid\nclose\nnewPage\npreview\n');
+});

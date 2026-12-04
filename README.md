@@ -677,7 +677,7 @@ Save and verify WeChat Official Account drafts. In this fork, you can also appen
 
 | Method | Speed | Requirements |
 |--------|-------|--------------|
-| Browser (Default) | Slow | Chrome, login session |
+| Ego (Default) | Uses the editor | Ego and a signed-in WeChat session |
 | API | Fast | API credentials (local IP allowlisted in WeChat) |
 | Remote API | Fast | API credentials + SSH-reachable server whose IP is on WeChat's allowlist |
 
@@ -695,7 +695,7 @@ To obtain credentials:
 3. Create development key and copy AppID/AppSecret
 4. Add your machine's IP to the whitelist
 
-**Browser Method** (no API setup needed): Requires Google Chrome. First run opens browser for QR code login (session preserved).
+**Ego method** uses the signed-in Official Account editor and renders uncached Mermaid diagrams in the same Ego space. Open the [Ego workflow](./skills/wechat-post-editor/references/ego-posting.md) to preview the layout or prepare a draft.
 
 **Remote API Method** (for when WeChat's IP allowlist excludes your local machine): tunnels WeChat API calls through an SSH SOCKS5 dynamic port forward to a server whose IP is on the allowlist. No files are written to the remote host and `AppSecret` never leaves the local process. Add to your EXTEND.md:
 
@@ -734,7 +734,7 @@ accounts:
     app_secret: your_wechat_app_secret
   - name: AI Newsletter
     alias: ai-news
-    default_publish_method: browser
+    default_publish_method: ego
     default_author: AI Newsletter
     need_open_comment: 1
     only_fans_can_comment: 0
