@@ -29,7 +29,7 @@ accounts:
     app_secret: your_wechat_app_secret
   - name: AI工具集
     alias: ai-tools
-    default_publish_method: browser
+    default_publish_method: ego
     default_author: AI工具集
     need_open_comment: 1
     only_fans_can_comment: 0
@@ -82,9 +82,9 @@ WECHAT_AI_TOOLS_APP_ID=your_ai_tools_wechat_app_id
 WECHAT_AI_TOOLS_APP_SECRET=your_ai_tools_wechat_app_secret
 ```
 
-## Chrome Profile (Browser Method)
+## Ego account identity and explicit Chrome profiles
 
-Set each account’s `name` to its exact, unique Official Account nickname. The browser checks the visible nickname on the WeChat home page before opening the editor. A missing or different nickname stops the command.
+Set each account’s `name` to its exact, unique Official Account nickname. In Ego, check the visible nickname before opening the editor. If it does not match, resume or hand off the same space to switch accounts. The profile options below apply only to explicitly requested Chrome work.
 
 | Source | Path |
 |--------|------|
@@ -94,7 +94,7 @@ Set each account’s `name` to its exact, unique Official Account nickname. The 
 
 ## CLI `--account` Flag
 
-Use these three commands for configured accounts. The legacy `wechat-agent-browser.ts` entry uses an unbound session and rejects configured accounts and account flags.
+For an explicitly selected API or Chrome route, pass the selected alias to its command. The legacy `wechat-agent-browser.ts` entry uses an unbound session and rejects configured accounts and account flags.
 
 ```bash
 ${BUN_X} {baseDir}/scripts/wechat-api.ts <file> --theme default --account ai-tools
@@ -111,7 +111,7 @@ How `remote-api` works: SKILL.md Step 2.
 ```md
 default_theme: default
 default_color: blue
-default_publish_method: browser   # browser remains the default
+default_publish_method: ego   # Ego is the default
 
 accounts:
   - name: 宝玉的技术分享
@@ -134,7 +134,7 @@ accounts:
 ```
 
 Account-level `remote_publish_*` values override top-level globals. CLI `--remote-*` flags override both.
-To use a fixed egress IP only as a fallback, keep the account's `default_publish_method` as `browser` and set its `remote_publish_*` keys. The Skill switches eligible new drafts by adding `--remote`, following the [method selection rules](../SKILL.md#step-2-select-publishing-method-and-configure).
+To use a fixed egress IP only as a fallback, keep the account's `default_publish_method` as `ego` and set its `remote_publish_*` keys. The Skill switches eligible new drafts by adding `--remote`, following the [method selection rules](../SKILL.md#step-2-select-publishing-method-and-configure).
 
 ### CLI Usage
 

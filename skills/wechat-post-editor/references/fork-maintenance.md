@@ -5,7 +5,7 @@
 Repository: https://github.com/ainiaa/baoyu-skills, branch `main`.
 Upstream: https://github.com/JimLiu/baoyu-skills.
 
-The maintained editor lives in `skills/wechat-post-editor`. It supports creating and editing drafts with save verification, browser connection recovery, account and profile selection, and a fixed-egress API fallback for eligible new articles. The upstream source is available at `upstream/main:skills/baoyu-post-to-wechat`.
+The maintained editor lives in `skills/wechat-post-editor`. It uses Ego by default to create, edit and verify drafts. Eligible new articles can use a configured fixed-egress API fallback. The upstream source is available at `upstream/main:skills/baoyu-post-to-wechat`.
 
 ## Install
 

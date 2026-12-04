@@ -54,7 +54,7 @@ test('API dry-run reads HTML metadata before account defaults and advertises fil
   t.after(() => fs.rmSync(dir, {recursive:true,force:true}));
   const config = path.join(dir,'.baoyu-skills','wechat-post-editor');
   fs.mkdirSync(config,{recursive:true});
-  fs.writeFileSync(path.join(config,'EXTEND.md'),'default_author: Account');
+  fs.writeFileSync(path.join(config,'EXTEND.md'),'default_author: Account\ndefault_publish_method: remote-api');
   fs.writeFileSync(path.join(dir,'album.html'), '<title>Album</title><meta name=author content="A &amp; B"><meta content="Article digest" name=description><body>Body</body>');
   function run(...args: string[]) {
     const result = spawnSync(process.execPath,['--import',import.meta.resolve('tsx'),path.join(import.meta.dirname,'wechat-api.ts'),...args],
@@ -65,6 +65,12 @@ test('API dry-run reads HTML metadata before account defaults and advertises fil
   const preview = JSON.parse(run('album.html','--dry-run'));
   assert.equal(preview.author,'A & B');
   assert.equal(preview.digest,'Article digest');
+  assert.equal(preview.method, 'remote-api');
+  assert.equal(JSON.parse(run('album.html', '--dry-run', '--direct')).method, 'api');
+  const conflicting = spawnSync(process.execPath, ['--import', import.meta.resolve('tsx'), path.join(import.meta.dirname, 'wechat-api.ts'),
+    'album.html', '--dry-run', '--direct', '--remote'], { cwd: dir, encoding: 'utf8' });
+  assert.equal(conflicting.status, 1);
+  assert.match(conflicting.stderr, /--direct.*--remote/);
   assert.equal(JSON.parse(run('album.html','--dry-run','--author','Override')).author,'Override');
   assert.match(run('--help'),/album\.html --type newspic/i);
 });
@@ -293,28 +299,42 @@ test('Mermaid render failures stop Markdown preparation before a draft can lose 
   t.after(() => fs.rmSync(root,{recursive:true,force:true}));
   const input = path.join(root,'post.md');
   fs.writeFileSync(input,'# Diagram\n\n```mermaid\ngraph TD\nA --> B\n```\n');
-  for (const name of ['md-to-wechat.ts','wechat-markdown.ts','wechat-yaml.ts']) {
+  for (const name of ['md-to-wechat.ts','wechat-markdown.ts','wechat-yaml.ts','wechat-ego-artifacts.ts','wechat-html-images.ts','wechat-image-processor.ts']) {
     fs.copyFileSync(path.join(import.meta.dirname,name),path.join(root,name));
   }
   const modules = path.join(root,'node_modules');
   const renderer = path.join(modules,'baoyu-chrome-cdp');
   fs.mkdirSync(renderer,{recursive:true});
-  for (const name of ['baoyu-md','remark-parse','unified','js-yaml']) {
+  for (const name of ['baoyu-md','remark-parse','unified','js-yaml','parse5','jimp','@jsquash']) {
     fs.symlinkSync(path.join(import.meta.dirname,'node_modules',name), path.join(modules,name));
   }
   fs.writeFileSync(path.join(renderer,'package.json'),JSON.stringify({type:'module',exports:{'./mermaid':'./mock.js'}}));
   fs.writeFileSync(path.join(renderer,'mock.js'),`import {writeFileSync} from 'node:fs';
+    writeFileSync(process.env.FIXTURE_MARKER, 'loaded');
     export async function closeRenderer() {}
     export async function renderMermaidToPng(_code, output) {
       if (process.env.FIXTURE_RENDER === 'failure') throw Error('fixture render failure');
       writeFileSync(output, Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jvosAAAAASUVORK5CYII=', 'base64'));
     }`);
+  const marker = path.join(root, 'renderer-loaded');
+  const run = (mode: string, ...flags: string[]) => spawnSync('bun', [path.join(root, 'md-to-wechat.ts'), input, ...flags], {
+    cwd: root, encoding: 'utf8', env: { ...process.env, FIXTURE_MARKER: marker, FIXTURE_RENDER: mode, TMPDIR: root },
+  });
+  const blocked = run('success');
+  assert.equal(blocked.status, 1);
+  assert.match(blocked.stderr, /Mermaid.*--ego-space/);
+  assert.equal(fs.existsSync(marker), false);
+  assert.equal(blocked.stdout.trim(), '');
+
   for (const mode of ['failure','success']) {
-    const result = spawnSync('bun',[path.join(root,'md-to-wechat.ts'),input],{
-      cwd:root,encoding:'utf8',env:{...process.env,FIXTURE_RENDER:mode,TMPDIR:root},
-    });
+    const result = run(mode, '--render-mermaid-with-chrome');
     assert.equal(result.status,mode === 'failure' ? 1 : 0,result.stderr);
     if (mode === 'success') assert.equal(JSON.parse(result.stdout).contentImages.length,1);
     else { assert.match(result.stderr,/fixture render failure/); assert.equal(result.stdout.trim(),''); }
   }
+  fs.unlinkSync(marker);
+  const cached = run('failure');
+  assert.equal(cached.status, 0, cached.stderr);
+  assert.equal(JSON.parse(cached.stdout).contentImages.length, 1);
+  assert.equal(fs.existsSync(marker), false);
 });

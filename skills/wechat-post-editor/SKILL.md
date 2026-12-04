@@ -1,7 +1,7 @@
 ---
 name: wechat-post-editor
-description: Saves WeChat Official Account (微信公众号) drafts through the browser by default, with a configured fixed-egress API fallback for eligible new article drafts. Supports new articles from HTML, Markdown or plain text, image-text posts (贴图), and appending published article links to an existing draft through the editor. Use when user mentions "发布公众号", "post to wechat", "微信公众号", or "贴图/图文/文章".
-version: 0.1.0
+description: Creates and edits WeChat Official Account (微信公众号) drafts using Ego by default. Supports articles, image-text posts (贴图), existing drafts and eligible API routes. Use for 微信公众号, 公众号草稿, or posting an article or gallery to a WeChat Official Account.
+version: 0.1.1
 metadata:
   openclaw:
     homepage: https://github.com/ainiaa/baoyu-skills
@@ -37,11 +37,9 @@ Reply in the user's language; keep paths, flags, field names in English.
 
 | Script | Purpose |
 |--------|---------|
-| `scripts/wechat-browser.ts` | Image-text posts (图文) |
-| `scripts/wechat-article.ts` | Article posting via browser (文章) |
 | `scripts/wechat-api.ts` | Article posting via API (文章) |
 | `scripts/md-to-wechat.ts` | Markdown → WeChat-ready HTML with image placeholders |
-| `scripts/check-permissions.ts` | Verify environment & permissions |
+| `scripts/wechat-existing-draft-cli.ts` | Inspect and append published links to an existing draft in Ego |
 
 ## Preferences (EXTEND.md)
 
@@ -68,7 +66,7 @@ When all three paths are absent, read the legacy `baoyu-post-to-wechat/EXTEND.md
 ```md
 default_theme: default
 default_color: blue
-default_publish_method: browser
+default_publish_method: ego
 default_author: 宝玉
 need_open_comment: 1
 only_fans_can_comment: 0
@@ -76,10 +74,9 @@ default_original: true
 default_content_source: 内容由AI生成
 # Optional existing collection (exact name); use none to clear:
 # default_collection: AI相关
-chrome_profile_path: /path/to/chrome/profile
 
 # Optional fixed-egress API fallback for eligible new drafts.
-# Keep browser as the default and add this server's public egress IP to WeChat's allowlist.
+# Keep Ego as the default and add this server's public egress IP to WeChat's allowlist.
 # remote_publish_host: server.example.com
 # remote_publish_user: deploy
 # remote_publish_port: 22
@@ -104,40 +101,17 @@ WeChat API calls use a 30-second request deadline for both direct and SOCKS conn
 
 An `accounts:` block with 2+ entries adds Step 0.5 (account selection; auto-selects via `default: true` or `--account <alias>`). Per-account keys, credential resolution, Chrome profiles: `references/multi-account.md`.
 
-## Pre-flight Check (Optional)
+## Ego preflight
 
-Before first use, suggest (user can skip):
-
-```bash
-${BUN_X} {baseDir}/scripts/check-permissions.ts
-```
-
-| Check fails | Fix |
-|-------------|-----|
-| Chrome | Install Chrome or set `WECHAT_BROWSER_CHROME_PATH` |
-| Profile dir | Shared profile at `baoyu-skills/chrome-profile` |
-| Bun runtime | `brew install oven-sh/bun/bun` or `npm install -g bun` |
-| Accessibility (macOS) | System Settings → Privacy & Security → Accessibility → enable terminal app |
-| Private image pasteboard (macOS) | Ensure Swift/AppKit (macOS: `xcode-select --install`) |
-| Paste keystroke (Linux) | Install `xdotool` (X11) or `ydotool` (Wayland) |
-| API credentials | Follow guided setup in Step 2, or set in `.baoyu-skills/.env` |
-
-On macOS the preflight reads back an image on a private pasteboard and reports the probe process’s accessibility trust. Paste keystrokes remain untested.
+Run `ego-browser skill` before opening or resuming the WeChat dashboard. Use its TaskSpace and handoff instructions. If Ego is unavailable or the account needs sign-in, report that or ask the user to resume in the same space. The Chrome permission probe is only for explicitly requested Chrome work.
 
 ## Image-Text Posting (图文)
 
-Up to 9 images:
-
-```bash
-${BUN_X} {baseDir}/scripts/wechat-browser.ts --markdown article.md --images ./images/
-${BUN_X} {baseDir}/scripts/wechat-browser.ts --title "标题" --content "内容" --image img.png --submit
-```
-
-Details: `references/image-text-posting.md`.
+For up to nine images, use the [Ego image-text workflow](references/ego-posting.md#image-text-draft-贴图). A selected API route uses `--type newspic` and the [gallery payload rules](#step-4-publish). The [Chrome image-text commands](references/image-text-posting.md) apply when the user explicitly requests Chrome.
 
 ## Article Posting Workflow (文章)
 
-For a request to edit an existing article, start with [updating part of an existing draft](references/article-posting.md#update-part-of-an-existing-draft). Use the browser the user names and confirm the existing account and draft in that browser. This path starts with the existing editor and its saved settings.
+For a request to edit an existing article, start with [updating part of an existing draft](references/article-posting.md#update-part-of-an-existing-draft). Use Ego unless the user explicitly names another supported method. Confirm the existing account and draft before editing. This path starts with the existing editor and its saved settings.
 
 ```
 - [ ] Step 0: Load preferences (EXTEND.md)
@@ -172,15 +146,16 @@ For an already-finished article supplied solely for syncing, review and identify
 
 ### Step 2: Select Publishing Method and Configure
 
-For article drafts, use the method the user explicitly requests or the selected account's configured default. When neither is set, start with `browser`. Keep `default_publish_method: browser` to use this order with a configured fixed-egress fallback.
+Use the method explicitly requested in the current turn. For new drafts with no explicit method, honor the selected account’s configured `api` or `remote-api` route when it supports the request. Use `ego` for an unset method or the legacy `browser` value. For existing drafts, default to Ego. Select Chrome/CDP only if the user explicitly requests it in the current turn. Never switch to Chrome, Playwright, or another standalone browser automatically.
 
 | Method | Role | Requires |
 |--------|------|----------|
-| `browser` | First choice by default | A signed-in browser session |
-| `remote-api` | Fallback for eligible new and existing drafts, or an explicitly selected route | API credentials and an SSH-reachable server with an allowlisted public egress IP |
-| `api` | Direct API when requested or explicitly configured | API credentials and an allowlisted local public egress IP |
+| `ego` | Default editor for new articles, image-text posts and existing drafts | Ego and a signed-in WeChat session |
+| `remote-api` | Configured route or allowed fallback for eligible drafts | API credentials and an SSH-reachable server with an allowlisted public egress IP |
+| `api` | Explicit or configured direct API | API credentials and an allowlisted local public egress IP |
+| Chrome/CDP | Explicit Chrome request only | See [Chrome article instructions](references/article-posting.md#chrome-article-commands) |
 
-For a **new article draft**, switch from `browser` to `remote-api` after a technical browser failure only when all of the following hold:
+For a **new article draft**, use a configured `remote-api` fallback after an Ego technical failure only when all of the following hold:
 
 - The failure happened before a draft could have been saved, or inspecting the draft box confirmed that the browser did not create the draft. A save or read-back timeout leaves the result unknown until it is checked.
 - The API can preserve all requested and configured settings. If `original` resolves to `true`, a creation-source label is set, or a collection is named, continue in the editor. Preserve those settings even when the browser fails.
@@ -211,13 +186,15 @@ Auto-generation: title = first H1/H2 or first sentence; summary = first paragrap
 
 For HTML input, both routes use explicit CLI values first, then metadata in the HTML, then the same-name Markdown file. A configured author or an automatically derived digest fills a remaining empty field.
 
-Browser article mode checks the Markdown source or the same-name Markdown file beside an HTML input for declarations. A configured read-more URL requires an eligible API route or manual entry in the editor.
+Browser article mode checks the Markdown source or the same-name Markdown file beside an HTML input for declarations. For a requested read-more URL, use the visible enabled 阅读原文 field in Ego or an eligible API route.
 
 4. **Cover image** (required for API `article_type=news`): CLI `--cover` → frontmatter (`coverImage` / `featureImage` / `cover_image` / `cover` / `image`) → `imgs/cover.png` → first inline image → stop and request one if still missing. Local paths and `http(s)://` URLs are both accepted.
 
 ### Step 4: Publish
 
-For a normal Markdown submission, let the script convert internally: API renders `<img>` for upload, browser uses placeholders for paste-and-replace. For a series with an established saved HTML style, use a verified HTML input matching that style and the selected method's image rules; do not replace the style with a default Markdown theme. Verify the saved output, since the editor may normalize pasted HTML.
+**Ego method (default)** follows the [new draft workflow](references/ego-posting.md) for Markdown, HTML and plain text. Prepare Markdown with `md-to-wechat.ts`. For a series, keep the established saved HTML style. Verify formatting and links in the reopened draft because the editor may normalize pasted HTML.
+
+Markdown preparation and both API routes reuse cached Mermaid images. Pass `--ego-space <id>` from the active Ego TaskSpace to render uncached diagrams there. For visual layout review, use [an Ego preview](references/ego-posting.md#visual-preview-in-ego) in the same space. A missing or failed Ego space leaves the operation stopped rather than switching browsers.
 
 **No SVG body images**: convert to PNG/JPG first.
 
@@ -226,15 +203,15 @@ For a normal Markdown submission, let the script convert internally: API renders
 **API method** (accepts `.md` or `.html`):
 
 ```bash
-${BUN_X} {baseDir}/scripts/wechat-api.ts <file> --theme <theme> [--color <color>] [--title <title>] [--summary <summary>] [--author <author>] [--cover <cover_path>] [--source-url <url>] [--no-cite]
+${BUN_X} {baseDir}/scripts/wechat-api.ts <file> --direct --theme <theme> [--ego-space <id>] [--color <color>] [--title <title>] [--summary <summary>] [--author <author>] [--cover <cover_path>] [--source-url <url>] [--no-cite]
 ```
 
-Always pass `--theme` (even `default`). Pass `--color` only when set by the user or EXTEND.md.
+Use `--direct` when selecting the direct API. `--dry-run` shows the resolved API route before any draft write. Add `--preview --ego-space <id>` when layout needs a visual review. Pass `--theme` (even `default`) and pass `--color` when set by the user or EXTEND.md.
 
 **Remote API method** (same script, adds `--remote`):
 
 ```bash
-${BUN_X} {baseDir}/scripts/wechat-api.ts <file> --theme <theme> --remote [--remote-host <host>] [--remote-user <user>] [--remote-port <port>] [--remote-identity-file <path>] [--remote-known-hosts-file <path>] [--remote-strict-host-key-checking yes|no|accept-new] [--remote-connect-timeout <s>] [--remote-proxy-jump <spec>]
+${BUN_X} {baseDir}/scripts/wechat-api.ts <file> --theme <theme> --remote [--ego-space <id>] [--remote-host <host>] [--remote-user <user>] [--remote-port <port>] [--remote-identity-file <path>] [--remote-known-hosts-file <path>] [--remote-strict-host-key-checking yes|no|accept-new] [--remote-connect-timeout <s>] [--remote-proxy-jump <spec>]
 ```
 
 Any `--remote-*` flag implies `--remote`. CLI values override account-level then global `remote_publish_*` keys from EXTEND.md. Setting `default_publish_method: remote-api` also enables remote mode without `--remote`.
@@ -247,20 +224,13 @@ Any `--remote-*` flag implies `--remote`. CLI values override account-level then
 - Always include `need_open_comment` (default `1`) and `only_fans_can_comment` (default `0`), even though the CLI doesn't expose them
 - For `news`, optional `content_source_url` ("阅读原文", HTTPS, up to 1024 bytes, without credentials) from `--source-url` or frontmatter (see Step 3)
 
-**Browser method** (accepts `--markdown` or `--html`):
+**Chrome/CDP method** is available for an explicit Chrome request. See [Chrome article commands](references/article-posting.md#chrome-article-commands).
 
-```bash
-${BUN_X} {baseDir}/scripts/wechat-article.ts --markdown <markdown_file> --theme <theme> [--color <color>] [--no-cite] --submit
-${BUN_X} {baseDir}/scripts/wechat-article.ts --html <html_file> --submit
-${BUN_X} {baseDir}/scripts/wechat-article.ts --markdown <markdown_file> --original --content-source "内容由AI生成" --submit
-${BUN_X} {baseDir}/scripts/wechat-article.ts --markdown <markdown_file> --author "Jeff.Liu" --collection "AI相关" --submit
-```
-
-Browser article declarations: CLI `--original` / `--no-original` and `--content-source` → Markdown frontmatter `original` / `content_source` → account/global `default_original` / `default_content_source`. Use `--content-source none` for “无需声明”. These are independent of `--source-url` (“阅读原文”). With `--submit` the script saves the draft, checks that the reloaded editor belongs to the same numeric draft ID, and verifies persisted selections; without it the editor is prepared without an explicit save. Missing/ambiguous/disabled controls or failed verification are errors, not successful completion. Leave the browser available for inspection and check the existing draft before rerunning after an interrupted save.
+Editor article declarations use explicit request/CLI values, then frontmatter, then account/global defaults. Use `content_source: none` for “无需声明”. Verify declarations and the selected account after reopening the saved draft. Treat unavailable controls or failed verification as errors; keep the editor available and inspect the same draft before retrying an interrupted save.
 
 Both API routes read back every created draft once using the returned `media_id`. For news, verification checks the body (including image markup and ordered article links), cover, title, comment settings and supplied metadata. For galleries it checks the saved text, ordered photo IDs, title, author when supplied, and comment settings. If verification fails, inspect the reported draft ID before submitting again.
 
-The browser article script checks input text, image count, code-block text, and the titles, URLs and order of linked WeChat articles before saving and again after reload. Text comparison normalizes ordinary whitespace; code indentation is checked separately. An editor normalization mismatch stops the operation and requires inspection, rather than being reported as success.
+In Ego, compare the body text, image order, code blocks, WeChat link titles and destinations before saving and after reopen. Inspect unexpected changes in the same draft.
 
 When modifying an existing draft, read and snapshot its current content, images, title, cover/crops, author, comments, originality, original author, source and collection before the first write. Preserve the user's current selections, including changes made since a previous read. Check for drift before writing; update the same draft, not a duplicate. After saving, reload and verify those settings and the article itself. Never report a change as saved based only on a local preview or an unsaved editor.
 
@@ -268,7 +238,7 @@ For appending published article links, start with the [Ego inspection workflow](
 
 For collections: `--collection <exact name>` / `--no-collection` → frontmatter `collection` → account/global `default_collection`. Choose exactly one existing collection; do not create a collection or guess among duplicate names. The selected collection is verified after reload. An explicit original author is filled when needed; after reload, verify the visible original author without opening a dialog when available, otherwise use and cancel the scoped original dialog. Read-only authors must match the requested value. Declaring originality accepts the original-use agreement shown in that dialog; whitelist, quick-reprint and rewards settings remain unchanged.
 
-Connection handling: reuse the selected account/profile, retry connection at most three times, and preserve the underlying error. A failed explicit `--cdp-port` does not launch a different browser. A running profile without a working debug endpoint is reported; never kill unrelated Chrome processes or delete the profile to recover. Tests must use Mock/local protocol fixtures and must not launch desktop apps without the user's explicit consent.
+In Ego, follow the installed guide for connection failures or handoff. Keep the same space and account. Verify the saved draft before attempting another write. Use mock/local protocol fixtures for automated checks.
 
 Parameters and placeholder flow: `references/article-posting.md`.
 
@@ -278,7 +248,7 @@ Report: input type + path; method; theme/color; title, summary, inline image cou
 
 ## Feature Comparison
 
-| Feature | Image-Text | Article (API) | Article (Remote API) | Article (Browser) |
+| Feature | Image-Text (Ego) | Article (API) | Article (Remote API) | Article (Ego) |
 |---------|:---:|:---:|:---:|:---:|
 | Plain text input | ✗ | ✓ | ✓ | ✓ |
 | HTML input | ✗ | ✓ | ✓ | ✓ |
@@ -288,7 +258,7 @@ Report: input type + path; method; theme/color; title, summary, inline image cou
 | Auto-generate metadata | ✗ | ✓ | ✓ | ✓ |
 | Default cover fallback (`imgs/cover.png`) | ✗ | ✓ | ✓ | ✗ |
 | Comment control | ✗ | ✓ | ✓ | ✗ |
-| Requires Chrome | ✓ | ✗ | ✗ | ✓ |
+| Requires Ego | ✓ | ✗ | ✗ | ✓ |
 
 ## Troubleshooting
 
@@ -296,11 +266,10 @@ Report: input type + path; method; theme/color; title, summary, inline image cou
 |-------|-----|
 | Missing API credentials | Follow guided setup in Step 2 |
 | Access token error | Verify credentials valid and not expired |
-| Not logged in (browser) | First run opens browser — scan QR to log in. Set `TELEGRAM_BOT_TOKEN` + `TELEGRAM_CHAT_ID` to receive a uniquely identified login QR image via Telegram. If it cannot be isolated, scan in the browser |
-| Chrome not found | Set `WECHAT_BROWSER_CHROME_PATH` |
+| WeChat sign-in required | Hand off the existing Ego space for QR sign-in and resume there |
 | No cover image | Add frontmatter cover or place `imgs/cover.png` in article directory |
 | Wrong comment defaults | Check `need_open_comment` / `only_fans_can_comment` in EXTEND.md |
-| Paste fails | Check system clipboard permissions |
+| Ego paste fails | Verify the focused body editor and inspect the same page before retrying |
 | `Remote publish host is required` | Set `--remote-host` or `remote_publish_host` in EXTEND.md |
 | `SOCKS proxy on 127.0.0.1:… not ready` | SSH could not start the tunnel — check key, host, `StrictHostKeyChecking`, or use `--remote-connect-timeout` |
 | `ssh exited early` during remote publish | Verify the user can `ssh` non-interactively to the server; raise `--remote-connect-timeout` if the link is slow |

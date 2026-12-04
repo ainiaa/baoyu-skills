@@ -1,4 +1,5 @@
 import { parseFrontmatter, replaceMarkdownImagesWithPlaceholders } from './wechat-markdown.ts';
+import { openEgoPreview, parseEgoSpaceId, renderMermaidInEgo } from './wechat-ego-artifacts.ts';
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -15,7 +16,6 @@ import {
   serializeFrontmatter,
   stripWrappingQuotes,
 } from "baoyu-md";
-import { closeRenderer, renderMermaidToPng } from "baoyu-chrome-cdp/mermaid";
 
 interface ImageInfo {
   placeholder: string;
@@ -34,7 +34,7 @@ interface ParsedResult {
 
 export async function convertMarkdown(
   markdownPath: string,
-  options?: { title?: string; theme?: string; color?: string; citeStatus?: boolean },
+  options?: { title?: string; theme?: string; color?: string; citeStatus?: boolean; renderMermaidWithChrome?: boolean; egoSpaceId?: number },
 ): Promise<ParsedResult> {
   const baseDir = path.dirname(markdownPath);
   const content = fs.readFileSync(markdownPath, "utf-8");
@@ -57,15 +57,22 @@ export async function convertMarkdown(
     summary = extractSummaryFromBody(body, 120);
   }
 
-  const { markdown: mermaidProcessedBody, images: mermaidImages } =
-    await preprocessMermaidInMarkdown(body, {
-      baseDir,
-      renderFn: async (code, outputPath, options) => { await renderMermaidToPng(code, outputPath, options); },
-      onError: error => {
-        const message = error instanceof Error ? error.message : String(error);
-        throw new Error(`Mermaid diagram could not be rendered: ${message}`);
-      },
-    });
+  let chromeRenderer: typeof import("baoyu-chrome-cdp/mermaid") | undefined;
+  const { markdown: mermaidProcessedBody, images: mermaidImages } = await preprocessMermaidInMarkdown(body, {
+    baseDir,
+    renderFn: async (code, outputPath, renderOptions) => {
+      if (!options?.renderMermaidWithChrome) {
+        await renderMermaidInEgo(options?.egoSpaceId, code, outputPath, renderOptions);
+        return;
+      }
+      chromeRenderer ??= await import("baoyu-chrome-cdp/mermaid");
+      await chromeRenderer.renderMermaidToPng(code, outputPath, renderOptions);
+    },
+    onError: error => {
+      const message = error instanceof Error ? error.message : String(error);
+      throw new Error(`Mermaid diagram could not be rendered: ${message}`);
+    },
+  }).finally(async () => { await chromeRenderer?.closeRenderer(); });
 
   if (mermaidImages.length > 0) {
     const fresh = mermaidImages.filter((image) => !image.cached).length;
@@ -118,6 +125,9 @@ Options:
   --theme <name>      Theme name (default, grace, simple, modern)
   --color <name|hex>  Primary color (blue, green, vermilion, etc. or hex)
   --no-cite           Disable bottom citations for ordinary external links
+  --ego-space <id>    Use this active Ego space for uncached Mermaid diagrams
+  --preview           Open an Ego layout preview (requires --ego-space)
+  --render-mermaid-with-chrome  Allow Chrome to render uncached Mermaid diagrams
   --help              Show this help
 
 Output JSON format:
@@ -153,6 +163,9 @@ async function main(): Promise<void> {
   let theme: string | undefined;
   let color: string | undefined;
   let citeStatus = true;
+  let renderMermaidWithChrome = false;
+  let egoSpaceId: number | undefined;
+  let preview = false;
 
   for (let i = 0; i < args.length; i++) {
     const arg = args[i]!;
@@ -166,6 +179,12 @@ async function main(): Promise<void> {
       citeStatus = true;
     } else if (arg === "--no-cite") {
       citeStatus = false;
+    } else if (arg === "--render-mermaid-with-chrome") {
+      renderMermaidWithChrome = true;
+    } else if (arg === "--ego-space") {
+      egoSpaceId = parseEgoSpaceId(args[++i]);
+    } else if (arg === "--preview") {
+      preview = true;
     } else if (!arg.startsWith("-")) {
       markdownPath = arg;
     }
@@ -181,8 +200,10 @@ async function main(): Promise<void> {
     process.exit(1);
   }
 
-  const result = await convertMarkdown(markdownPath, { title, theme, color, citeStatus });
-  console.log(JSON.stringify(result, null, 2));
+  if (preview && !egoSpaceId) throw new Error('--preview requires --ego-space <id>');
+  const result = await convertMarkdown(markdownPath, { title, theme, color, citeStatus, renderMermaidWithChrome, egoSpaceId });
+  const layout = preview ? await openEgoPreview(egoSpaceId, result.htmlPath, result.contentImages, markdownPath) : undefined;
+  console.log(JSON.stringify({ ...result, preview: layout }, null, 2));
 }
 
 try {
@@ -190,6 +211,4 @@ try {
 } catch (error) {
   console.error(`Error: ${error instanceof Error ? error.message : String(error)}`);
   process.exitCode = 1;
-} finally {
-  await closeRenderer();
 }

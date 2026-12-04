@@ -274,12 +274,13 @@ export function resolveAccount(config: WechatExtendConfig, alias?: string): Reso
   const acct = selectAccount(config, alias);
   const accounts = config.accounts ?? [];
   const multiAccount = accounts.length > 1;
+  const method = acct?.default_publish_method ?? config.default_publish_method;
   return {
     multiAccount,
     ambiguousCredentialPrefix: !!acct && accounts.some(other => other !== acct && aliasToEnvKey(other.alias) === aliasToEnvKey(acct.alias)),
     name: acct?.name,
     alias: acct?.alias,
-    default_publish_method: acct?.default_publish_method ?? config.default_publish_method,
+    default_publish_method: method && method !== 'browser' ? method : 'ego',
     default_author: acct?.default_author ?? config.default_author,
     default_original: acct?.default_original ?? config.default_original,
     default_content_source: acct?.default_content_source ?? config.default_content_source,

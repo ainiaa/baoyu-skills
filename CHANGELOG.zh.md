@@ -2,6 +2,12 @@
 
 [English](./CHANGELOG.md) | 中文
 
+## wechat-post-editor 0.1.1 - 2026-12-04
+
+- 公众号草稿默认在 Ego 操作，兼容旧版 `browser` 配置。
+- 在当前 Ego 空间渲染未缓存的 Mermaid 图，并通过本地预览页检查 Markdown 和 API dry-run 排版。默认流程不启动 Chrome。
+- API dry-run 显示选中的路由，支持用 `--direct` 覆盖账号的固定出口默认设置。
+
 ## wechat-post-editor 0.1.0 - 2026-12-01
 
 - 公众号内容编辑器采用独立名称、目录和版本序列。
