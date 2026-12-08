@@ -31,7 +31,7 @@ Frontmatter `title` / `author` are read; otherwise the first `#` heading becomes
 
 ## Article Declarations
 
-Frontmatter can contain `original: true` (or `false`) and `content_source: 内容由AI生成`. Set `default_original` and `default_content_source` in global/account `EXTEND.md` for user-authorized defaults. CLI overrides frontmatter, which overrides account/global defaults. Omitted fields preserve the current editor state.
+Frontmatter can contain `original: true` (or `false`) and `content_source: 个人观点，仅供参考`. Set `default_original` and `default_content_source` in global/account `EXTEND.md` for user-authorized defaults. CLI overrides frontmatter, which overrides account/global defaults. Fields without a resolved value preserve the current editor state.
 
 Supported creation-source labels are `内容由AI生成`, `素材来源官方媒体/网络新闻`, `内容剧情演绎仅供娱乐`, `个人观点仅供参考`, `健康医疗分享仅供参考`, `投资观点仅供参考`, and `无需声明`. Chinese/English commas and whitespace are normalized for label matching. Availability remains account-dependent; an unavailable choice is an error. `content_source_url` is the separate “阅读原文” URL.
 
@@ -41,7 +41,7 @@ The original dialog may show a read-only author or an editable author. Use `--au
 
 Use frontmatter `collection: AI相关`, `--collection "AI相关"`, or `default_collection: AI相关` in account/global `EXTEND.md`. CLI overrides frontmatter, then account/global defaults. Use `--no-collection` or `collection: none` to clear a default; an account's `default_collection: none` also overrides a global name. An omitted collection preserves the editor selection.
 
-The script opens only the collection row, waits for dropdown options, chooses one exact existing name, confirms, and verifies the saved selection after reload. A missing/duplicate name is an error. It does not create collections. Screenshot-aligned defaults for Jeff.Liu are configured outside the repository: text originality, author `Jeff.Liu`, collection `AI相关`, creation source `内容由AI生成`.
+The script opens only the collection row, waits for dropdown options, chooses one exact existing name, confirms, and verifies the saved selection after reload. A missing/duplicate name is an error. It does not create collections. Configure account-specific declarations with the account's `EXTEND.md` entry.
 
 After saving, the script waits for a new document loader and verifies declarations after reload. Interrupted uploads are not automatically recreated. Check the existing editor/draft first to avoid duplicate drafts. Account-specific layout changes may require selector updates; verification failure must not be reported as success.
 
@@ -65,10 +65,9 @@ HTML image paths resolve relative to the input file. Browser article mode upload
 
 ## Update part of an existing draft
 
-1. Default to Ego. Run `ego-browser skill`, resume the authorized Agent Space and take a read-only snapshot. Confirm the visible account, exact title and numeric `appmsgid` in the existing editor. Use Chrome/CDP only when the user explicitly requests it. After a save attempt with an unknown result, read back that draft before any further write, including when changing drivers.
-2. Save a private pre-edit snapshot of the target draft and its observed settings. Capture the article body and ordered image and link targets, title, summary, author, cover and crops, comments, originality and original author, creation source, collection and the 「阅读原文」 link if set. Gather actual state from the editor or matched read-only evidence. If a setting that must be preserved cannot be established, report it before editing. WeChat can autosave editor input. Check identity and compare the current snapshot with the backup before the first edit.
-3. In the body editor only, locate the exact old text or contiguous footer once. Select the smallest range, check the selected text, then edit through the keyboard or native editor controls. For an existing footer, edit the signature and heading in place and keep the retained link nodes with their original targets. Remove only the specified entries. If the range is ambiguous or the editor strips a retained link, stop and inspect the same draft against the backup. Compare the edited body with the backup after excluding the authorized range, and check the settings again.
-4. Confirm the visible button identifies a draft save, click it once, and reopen the same draft to verify the expected body and retained link targets, ordered images and settings. Allow bounded read-only retries if the first reopen still shows the exact pre-edit draft. A timeout means the save result is unknown. Keep the existing editor and its backup available for inspection.
+1. Run `ego-browser skill` and resume the authorized Ego space. Start with [the executable existing-article checks](article-quality.md#existing-article-checks-in-ego) and follow [confirmation and saved-draft verification](article-quality.md#check-what-was-actually-saved), including for partial edits. Confirm the original draft and final version before editing. Report any required setting that cannot be established from the editor or matched read-only evidence.
+2. For a partial body edit, locate the exact old text or contiguous footer once. Select the smallest range, check the selected text, then edit through the keyboard or native editor controls. Edit a footer in place and keep retained link nodes with their original targets. If the range is ambiguous or the editor strips a retained link, inspect the same draft against the backup before continuing. For a full revision, use the confirmed article. Apply and verify the resolved settings before saving either type of edit.
+3. Save once and finish with the same draft reopened from 「草稿箱」 and its WeChat preview checked in Ego. This remains the completion check if the user explicitly chose an alternate write method.
 
 When adding or restoring links, prefer the native 「超链接」 control and select the exact title under 「已发表内容」. WeChat can show pasted anchors before saving and strip their targets on reopen. It can also turn native links into parameterized article URLs. If a target disappeared, reconcile the same draft. For a link that was already saved, compare its persisted target before and after the edit.
 
@@ -116,8 +115,7 @@ Confirm it actually represents the setting before supplying it for a write.
 bun scripts/wechat-existing-draft-cli.ts --ego /absolute/ego-draft.json
 ```
 
-After the inspection is complete and all eight settings selectors have been
-verified, submit with the same published-links JSON used by the offline exporter:
+For a routine append, use Ego's editor and follow the [existing-article checks](article-quality.md#check-what-was-actually-saved). The experimental script writes only an appended link block and preserves existing settings. Use its submit mode only when the user has requested that path, the original and final versions are confirmed, the declarations match the intended selections, and all eight setting selectors have been verified:
 
 ```sh
 WECHAT_DRAFT_BACKUP=/private/new-ego-snapshot.json bun scripts/wechat-existing-draft-cli.ts \
@@ -126,8 +124,7 @@ WECHAT_DRAFT_BACKUP=/private/new-ego-snapshot.json bun scripts/wechat-existing-d
 
 This path backs up the draft, checks the keyboard caret is at the end of the
 editable body, pastes the link block, verifies the links and preserved content,
-clicks the draft save button once, and reads the same editor in a new Page.
-Success requires matching content, links and observed settings in that Page.
+clicks the draft save button once, and reopens the matching card from 「草稿箱」 in Ego. It verifies the account, ID and editor read-back. The receipt marks `preview` as `pending`. Finish by opening the actual WeChat preview in Ego and checking the article under the shared verification workflow.
 If WeChat strips link targets, use the editor's native hyperlink control in the
 live trial and verify the targets after reopening. A failed or interrupted save
 requires inspecting the original draft before another write.

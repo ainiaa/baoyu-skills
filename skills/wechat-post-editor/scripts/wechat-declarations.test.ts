@@ -21,7 +21,7 @@ function editor(options: {
 } = {}) {
   const { document, window } = parseHTML(`<html><body>
     <input id="author" value="正文作者"><input id="title" value="标题不能改变">
-    <div id="js_original"><div class="js_original_apply js_edit_ori"><input type="checkbox" class="js_ori_setting_checkbox"><div class="js_unset_original_title">未声明</div></div></div>
+    <div id="js_original"><div class="js_original_apply js_edit_ori"><input type="checkbox" class="js_ori_setting_checkbox"><div class="js_unset_original_title">未声明</div></div><span class="js_type_explicit">${options.original ? '文字原创' : ''}</span></div>
     <div id="js_article_tags_area"><div class="js_article_tags_label"><span id="collection">${options.collection || '未添加'}</span><i>icon</i></div></div>
     <div id="js_claim_source_area"><div class="js_claim_source_desc"><span class="js_claim_source_selected"></span><span class="lbl_content_desc_default">未添加</span></div></div>
     <div class="weui-desktop-dialog" hidden><div id="js_original_edit_box">
@@ -77,6 +77,8 @@ function editor(options: {
     const radios = [...document.querySelectorAll('#js_original_edit_box input[type=radio]')] as unknown as HTMLInputElement[];
     if (radios.find(r => r.checked)?.value !== '-1' && !agreement.checked) throw new Error('Original agreement must be checked');
     original.checked = radios.find(r => r.checked)?.value !== '-1';
+    const summary = document.querySelector('#js_original > .js_type_explicit');
+    if (summary) summary.textContent = original.checked ? '文字原创' : '';
     if (options.sourceOnOriginal !== undefined) source.textContent = options.sourceOnOriginal;
     document.querySelector('#js_original_edit_box')!.parentElement!.setAttribute('hidden', '');
   });
@@ -129,6 +131,47 @@ test('saved original state uses the visible declared branch, not the first hidde
   await assert.rejects(verifyDeclarations(e.session, { original: false }, noWait), /verification/i);
   e.document.querySelector('.js_unset_original_title')!.parentElement!.removeAttribute('hidden');
   await verifyDeclarations(e.session, { original: false }, noWait);
+});
+
+test('a visible image originality declaration cannot satisfy the text and personal-opinion defaults', async () => {
+  const e = editor({ original: true, source: '内容由AI生成' });
+  const shown = e.document.createElement('div');
+  shown.id = 'js_original_open';
+  shown.innerHTML = '<span class="js_type_explicit">图片原创</span>';
+  e.document.querySelector('#js_original')!.append(shown);
+  for (const node of [shown, ...shown.querySelectorAll('*')]) node.getBoundingClientRect = () => ({ width: 100, height: 20 }) as DOMRect;
+  const defaults = resolveDeclarations({}, {}, { default_original: true, default_content_source: '个人观点，仅供参考' });
+  await assert.rejects(verifyDeclarations(e.session, { original: true }, noWait), /original.*text|text.*original/i);
+  const type = shown.querySelector('.js_type_explicit')!;
+  e.document.querySelector('#js_original_edit_box button')!.addEventListener('click', () => {
+    const textOption = e.document.querySelector('#js_original_edit_box input[value="0"]') as unknown as HTMLInputElement;
+    if (textOption.checked) type.textContent = '文字原创';
+  });
+  await applyDeclarations(e.session, defaults, noWait);
+  assert.equal(type.textContent, '文字原创');
+  assert.equal(e.document.querySelector('.js_claim_source_selected')!.textContent, '个人观点，仅供参考');
+  assert.equal(e.confirmations(), 1);
+});
+
+test('an unspecified visible originality type is checked in the dialog without saving', async () => {
+  const e = editor({ original: true });
+  const shown = e.document.createElement('div');
+  shown.id = 'js_original_open';
+  shown.textContent = '已声明原创';
+  e.document.querySelector('#js_original')!.append(shown);
+  shown.getBoundingClientRect = () => ({ width: 100, height: 20 }) as DOMRect;
+  await assert.rejects(verifyDeclarations(e.session, { original: true }, noWait), /original.*text|text.*original/i);
+  (e.document.querySelector('#js_original_edit_box input[value="0"]') as unknown as HTMLInputElement).checked = true;
+  await verifyDeclarations(e.session, { original: true }, noWait);
+  assert.equal(e.confirmations(), 0);
+  assert.ok(e.document.querySelector('#js_original_edit_box')!.parentElement!.hasAttribute('hidden'));
+});
+
+test('a legacy checked originality switch still requires evidence of the exact type', async () => {
+  const e = editor({ original: true });
+  e.document.querySelector('#js_original .js_type_explicit')?.remove();
+  await assert.rejects(verifyDeclarations(e.session, { original: true }, noWait), /original.*text|text.*original/i);
+  assert.equal(e.confirmations(), 0);
 });
 
 test('creation-source dialog accepts the current claim-source-con editor markup', async () => {

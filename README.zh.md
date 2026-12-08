@@ -683,6 +683,10 @@ npx skills add ainiaa/baoyu-skills --skill wechat-post-editor
 /wechat-post-editor 文章 --html article.html
 ```
 
+**更新已有文章**时，先确认原草稿和最终成稿。保存后用 Ego 从草稿箱重新打开目标文章，核对正文、表格、配图、引用排版和两项声明，并检查微信预览。多图文草稿还会核对目标子篇及其组内顺序。详见[草稿核验步骤](./skills/wechat-post-editor/references/article-quality.md#check-what-was-actually-saved)。
+
+经授权使用「文字原创」和「个人观点，仅供参考」的账号，可在 `EXTEND.md` 中为该账号设置 `default_original: true` 和 `default_content_source: 个人观点，仅供参考`。
+
 **发布方式**：
 
 | 方式 | 速度 | 要求 |

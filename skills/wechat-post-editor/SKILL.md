@@ -1,7 +1,7 @@
 ---
 name: wechat-post-editor
 description: Creates and edits WeChat Official Account (微信公众号) drafts using Ego by default. Supports articles, image-text posts (贴图), existing drafts and eligible API routes. Use for 微信公众号, 公众号草稿, or posting an article or gallery to a WeChat Official Account.
-version: 0.1.1
+version: 0.1.2
 metadata:
   openclaw:
     homepage: https://github.com/ainiaa/baoyu-skills
@@ -39,6 +39,8 @@ Reply in the user's language; keep paths, flags, field names in English.
 |--------|---------|
 | `scripts/wechat-api.ts` | Article posting via API (文章) |
 | `scripts/md-to-wechat.ts` | Markdown → WeChat-ready HTML with image placeholders |
+| `scripts/wechat-article-review.ts` | Compare the confirmed article with an Ego editor snapshot offline |
+| `scripts/wechat-ego-article-check.ts` | Confirm an existing article in Ego before editing, before saving, and after reopening it from the draft box |
 | `scripts/wechat-existing-draft-cli.ts` | Inspect and append published links to an existing draft in Ego |
 
 ## Preferences (EXTEND.md)
@@ -70,8 +72,9 @@ default_publish_method: ego
 default_author: 宝玉
 need_open_comment: 1
 only_fans_can_comment: 0
-default_original: true
-default_content_source: 内容由AI生成
+# Account declaration defaults require user authorization. Example account values:
+# default_original: true            # 文字原创
+# default_content_source: 个人观点，仅供参考
 # Optional existing collection (exact name); use none to clear:
 # default_collection: AI相关
 
@@ -111,7 +114,7 @@ For up to nine images, use the [Ego image-text workflow](references/ego-posting.
 
 ## Article Posting Workflow (文章)
 
-For a request to edit an existing article, start with [updating part of an existing draft](references/article-posting.md#update-part-of-an-existing-draft). Use Ego unless the user explicitly names another supported method. Confirm the existing account and draft before editing. This path starts with the existing editor and its saved settings.
+For an existing article update, start with [the original draft and final version checks](references/article-posting.md#update-part-of-an-existing-draft). Use Ego to confirm the account, draft ID, and final version before any editor change. After saving, reopen the same draft from 「草稿箱」 in Ego and verify it against the confirmed version.
 
 ```
 - [ ] Step 0: Load preferences (EXTEND.md)
@@ -126,7 +129,7 @@ For a request to edit an existing article, start with [updating part of an exist
 
 ### Step 0: Load Preferences
 
-Load EXTEND.md (see Preferences); if missing, finish first-time setup before any other question. Cache `default_theme`, `default_color`, `default_author`, `need_open_comment`, `only_fans_can_comment`.
+Load EXTEND.md (see Preferences), including article declarations. If preferences are missing, follow first-time setup. Resolve the account before applying its options.
 
 ### Step 1: Determine Input Type
 
@@ -230,11 +233,9 @@ Editor article declarations use explicit request/CLI values, then frontmatter, t
 
 Both API routes read back every created draft once using the returned `media_id`. For news, verification checks the body (including image markup and ordered article links), cover, title, comment settings and supplied metadata. For galleries it checks the saved text, ordered photo IDs, title, author when supplied, and comment settings. If verification fails, inspect the reported draft ID before submitting again.
 
-In Ego, compare the body text, image order, code blocks, WeChat link titles and destinations before saving and after reopen. Inspect unexpected changes in the same draft.
+Follow [the article verification workflow](references/article-quality.md#check-what-was-actually-saved) for every Ego article draft. Its completion check covers draft identity, the confirmed version, body, tables, figures, references and settings, and actual WeChat layout from the reopened draft. Apply the account's authorized settings on existing updates as well as new articles. Surface any declaration changes before editing and verify the exact options after reopening.
 
-When modifying an existing draft, read and snapshot its current content, images, title, cover/crops, author, comments, originality, original author, source and collection before the first write. Preserve the user's current selections, including changes made since a previous read. Check for drift before writing; update the same draft, not a duplicate. After saving, reload and verify those settings and the article itself. Never report a change as saved based only on a local preview or an unsaved editor.
-
-For appending published article links, start with the [Ego inspection workflow](references/article-posting.md#egolite-workflow) on an allowed editor. The append script adds a new block. To change an existing footer or link list, follow the scoped editor workflow linked above. Use the [fallbacks for the same draft](references/article-posting.md#fallbacks-for-the-same-draft) if the browser connection fails. The offline `--export-html` mode prepares a complete link block from the same input when the editor cannot be automated. If a save was already attempted, check the existing draft before appending again.
+For appending published article links or changing an existing footer, follow the scoped Ego editor workflow. The experimental [append tooling](references/article-posting.md#egolite-workflow) can inspect an existing editor, and `--export-html` prepares a complete link block offline. If a save was already attempted, check the existing draft before appending again.
 
 For collections: `--collection <exact name>` / `--no-collection` → frontmatter `collection` → account/global `default_collection`. Choose exactly one existing collection; do not create a collection or guess among duplicate names. The selected collection is verified after reload. An explicit original author is filled when needed; after reload, verify the visible original author without opening a dialog when available, otherwise use and cancel the scoped original dialog. Read-only authors must match the requested value. Declaring originality accepts the original-use agreement shown in that dialog; whitelist, quick-reprint and rewards settings remain unchanged.
 
@@ -244,7 +245,7 @@ Parameters and placeholder flow: `references/article-posting.md`.
 
 ### Step 5: Completion Report
 
-Report: input type + path; method; theme/color; title, summary, inline image count; comments open/closed + fans-only/all (API only); requested original/creation-source settings and whether reload verification passed (browser articles); "✓ Draft saved to WeChat Official Account" + `media_id` (API only); next step for API: https://mp.weixin.qq.com → 内容管理 → 草稿箱; files created (`post-to-wechat/YYYY-MM-DD/slug.md` for plain text, `slug.html` if converted). Do not describe a saved draft as published.
+For an Ego article, report the account, title and draft ID, the result of reopening from 「草稿箱」, the checks completed in the actual preview, and the verified declaration selections. Report unverified checks or an unknown save outcome explicitly. Include relevant source or generated file paths. For API draft results, report `media_id`, title, summary, image count and applied comment settings. A draft save ends with the article in the draft box.
 
 ## Feature Comparison
 

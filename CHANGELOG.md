@@ -2,6 +2,12 @@
 
 English | [中文](./CHANGELOG.zh.md)
 
+## wechat-post-editor 0.1.2 - 2026-12-08
+
+- Confirm the original draft and approved revision before editing. After saving, use Ego to reopen the article from the draft box and verify the body, tables, images, reference formatting and declarations against the approved revision.
+- Reopen and preview the correct article in a multi-article draft, and check the order and titles of the other articles.
+- Verify the text originality and creation-source labels shown by WeChat, including account defaults such as `文字原创` and `个人观点，仅供参考`.
+
 ## wechat-post-editor 0.1.1 - 2026-12-04
 
 - Use Ego by default for WeChat draft editing and keep the legacy `browser` preference compatible.
