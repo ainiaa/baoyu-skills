@@ -14,6 +14,8 @@ Use a named template for a new Markdown article after identifying its series. Se
 | --- | --- | --- |
 | 产品横评 | `product-comparison` | Approved comparison layout with a white background, deep teal left-aligned headings, 16px text and compact tables |
 | AI 实操指南 | `ai-practical-guide` | 《AI 照进现实》 mobile preview with blue left-aligned headings and emphasis, 16px text, and reference URLs on separate lines |
+| Project Docs 版本更新 | `project-docs` | Saved v0.12.0 and v0.13.1 drafts with teal heading rules, 17px text, mint callouts, centered captions and gray code boxes |
+| Converge 版本更新 | `converge` | Saved v0.11.0 draft with blue centered chapter labels, 16px text, blue accents and wrapping command boxes |
 
 To register another style, save one self-contained `<series>.css` file under the project's or user's `.baoyu-skills/wechat-post-editor/styles/` directory, or under `baoyu-skills/wechat-post-editor/styles/` in the XDG config directory. Use lowercase letters, digits and hyphens in the series ID. Select a distinct ID for each style. A duplicate name across configuration directories or a missing style stops rendering. Write rules for the article body, headings, tables, captions, and citations. The renderer inlines the rules into the article before preview or paste. For tutorial screenshots that need the full mobile width, put the image in its own paragraph below the relevant step rather than inside its numbered list.
 

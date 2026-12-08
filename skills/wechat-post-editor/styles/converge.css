@@ -1,0 +1,21 @@
+/* Converge 版本更新。复用 v0.11.0 草稿的蓝底章节标题、蓝色强调和可换行命令框。 */
+body { max-width: 720px; margin: 0 auto; padding: 0 16px; background-color: #fff; }
+#output .container { background-color: #fff; color: #3f3f3f; font-size: 16px; line-height: 1.75; text-align: left; }
+#output h1, #output h2 { display: table; max-width: 100%; margin: 4em auto 2em; padding: 0 0.2em; background-color: #0f4c81; color: #fff; font-size: 24px; line-height: 1.75; font-weight: 700; text-align: center; overflow-wrap: anywhere; }
+#output h3, #output h4, #output h5, #output h6 { margin: 2em 8px 0.75em 0; padding-left: 8px; border-left: 3px solid #0f4c81; color: #3f3f3f; font-size: 18px; line-height: 1.2; font-weight: 700; text-align: left; }
+#output p, #output li { margin: 1.5em 8px; color: #3f3f3f; font-size: 16px; line-height: 1.75; letter-spacing: 0.1em; overflow-wrap: anywhere; }
+#output strong { color: #0f4c81; font-weight: 700; }
+#output ul, #output ol { padding-left: 24px; }
+#output blockquote { margin: 0 0 1em; padding: 1em; border-left: 4px solid #0f4c81; border-radius: 6px; background-color: #f7f7f7; color: #3f3f3f; }
+#output blockquote p { margin: 0; letter-spacing: normal; }
+#output pre { display: block; margin: 10px 8px; border-radius: 8px; background-color: #fff; color: #24292e; font-size: 14px; line-height: 1.5; box-shadow: inset 0 0 10px rgba(0, 0, 0, 0.05); white-space: pre-wrap; overflow-wrap: anywhere; word-break: break-all; }
+#output pre code { display: block; padding: 0.5em 1em 1em; color: inherit; background-color: transparent; font-family: Menlo, Monaco, monospace; white-space: pre-wrap; overflow-wrap: anywhere; word-break: break-all; }
+#output pre .mac-sign { display: flex; }
+#output figure { margin: 18px 8px; text-align: center; }
+#output img { display: block; max-width: 100%; height: auto; margin: 0 auto; }
+#output figcaption { color: #6b7280; font-size: 13px; line-height: 1.6; text-align: center; }
+#output a { color: #0f4c81; overflow-wrap: anywhere; word-break: break-word; }
+#output hr { margin: 24px 0; border: 0; border-top: 1px solid #e4e9ef; }
+#output table { width: 100%; table-layout: fixed; border-collapse: collapse; }
+#output th, #output td { border: 1px solid #dce4ed; padding: 6px; font-size: 14px; line-height: 1.6; overflow-wrap: anywhere; }
+#output th { background-color: #f1f6fb; color: #0f4c81; }

@@ -148,7 +148,7 @@ test('the ordinary article route checks a fresh draft-box editor and the actual 
 });
 
 test('the saved preview rejects changes to approved typography, table colors and reference display', async () => {
-  const html = '<h2 style="text-align:left;color:rgb(18, 57, 71)">小标题</h2>'
+  const html = '<h2 style="text-align:left;color:rgb(18, 57, 71);border-left-width:4px;border-left-style:solid;border-left-color:#0d9488">小标题</h2>'
     + '<p style="font-size:16px">正文</p><table><tr><th style="background-color:rgb(238, 244, 243)">表头</th></tr></table>'
     + '<p>引用 <i style="display:block">https://example.test/ref</i></p>';
   const article = { ...final, html };
@@ -156,6 +156,9 @@ test('the saved preview rejects changes to approved typography, table colors and
   assert.equal((await runEgoArticleCheck(matching.task, config, 'after-save', article)).stage, 'after-save');
   for (const [from, to, property] of [
     ['text-align:left', 'text-align:center', 'text-align'],
+    ['border-left-width:4px', 'border-left-width:0px', 'border-left-width'],
+    ['border-left-style:solid', 'border-left-style:dotted', 'border-left-style'],
+    ['border-left-color:#0d9488', 'border-left-color:#0f4c81', 'border-left-color'],
     ['font-size:16px', 'font-size:14px', 'font-size'],
     ['rgb(238, 244, 243)', 'rgb(250, 220, 225)', 'background-color'],
     ['display:block', 'display:inline', 'display'],

@@ -199,7 +199,10 @@ const previewStyleDifferences = String.raw`function previewStyleDifferences(html
   approved.innerHTML = html;
   const preview = document.querySelector('#js_content');
   const tags = 'section,h1,h2,h3,h4,h5,h6,p,li,blockquote,figcaption,table,th,td,pre,i';
-  const properties = ['text-align', 'font-size', 'line-height', 'font-weight', 'color', 'background-color', 'table-layout', 'display'];
+  const properties = [
+    'text-align', 'font-size', 'line-height', 'font-weight', 'color', 'background-color',
+    'border-left-width', 'border-left-style', 'border-left-color', 'table-layout', 'display',
+  ];
   const collect = root => Array.from(root.querySelectorAll(tags))
     .filter(el => el.textContent?.trim() || el.matches('table,th,td'));
   const displayed = new Map();

@@ -245,6 +245,47 @@ test('the built-in comparison and practical guide templates keep their distinct 
   }
 });
 
+test('Project Docs and Converge keep distinct heading, callout and command styles', t => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'wx-skill-series-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const prefs = path.join(dir, '.baoyu-skills', 'wechat-post-editor');
+  fs.mkdirSync(prefs, { recursive: true });
+  fs.writeFileSync(path.join(prefs, 'EXTEND.md'), 'default_publish_method: api\ndefault_theme: grace\n');
+  const content = [
+    '# Skill 更新', '', '> 版本提示。', '', '## 安装与使用', '', '正文段落。',
+    '', '~~~sh', 'curl -fsSL https://example.test/install.sh --output skill-install.sh', '~~~',
+  ].join('\n');
+  const render = (series: string, cli: string, ...flags: string[]) => {
+    fs.writeFileSync(path.join(dir, 'post.md'), '---\nseries: ' + series + '\n---\n' + content);
+    const result = spawnSync('bun', [path.join(import.meta.dirname, cli), 'post.md', ...flags], {
+      cwd: dir, encoding: 'utf8', env: { ...process.env, TMPDIR: dir },
+    });
+    assert.equal(result.status, 0, result.stderr);
+    const output = JSON.parse(result.stdout);
+    assert.equal(output.series, series);
+    return fs.readFileSync(output.htmlPath, 'utf8');
+  };
+
+  const docs = render('project-docs', 'md-to-wechat.ts');
+  assert.equal(render('project-docs', 'wechat-api.ts', '--dry-run'), docs);
+  assert.match(docs, /<h2[^>]+border-left:\s*4px solid #0d9488/);
+  assert.match(docs, /<h2[^>]+text-align:\s*left/);
+  assert.match(docs, /<p[^>]+font-size:\s*17px[^>]*>正文段落/);
+  assert.match(docs, /<blockquote[^>]+background-color:\s*#f0fdfa/);
+  assert.match(docs, /<pre[^>]+background-color:\s*#f1f5f9/);
+  assert.match(docs, /<span class="mac-sign"[^>]+display:\s*none/);
+  assert.doesNotMatch(docs, /#92617E/i);
+
+  const converge = render('converge', 'md-to-wechat.ts');
+  assert.equal(render('converge', 'wechat-api.ts', '--dry-run'), converge);
+  assert.match(converge, /<h2[^>]+background-color:\s*#0f4c81/);
+  assert.match(converge, /<h2[^>]+text-align:\s*center/);
+  assert.match(converge, /<pre[^>]+white-space:\s*pre-wrap/);
+  assert.match(converge, /<span class="mac-sign"[^>]+display:\s*flex/);
+  assert.match(converge, /https:\/\/example\.test\/install\.sh/);
+  assert.doesNotMatch(converge, /#0d9488|#f0fdfa|#92617E/i);
+});
+
 test('same HTML draft produces matching browser, API preview and submitted metadata', async t => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'wx-route-comparison-'));
   const cwd = process.cwd();
