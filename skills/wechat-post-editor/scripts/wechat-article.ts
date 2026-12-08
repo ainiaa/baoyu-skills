@@ -943,8 +943,8 @@ async function main(): Promise<void> {
     else if (arg === '--content') content = value();
     else if (arg === '--html') htmlFile = value();
     else if (arg === '--markdown') markdownFile = value();
-    else if (arg === '--series') {
-      const name = value();
+    else if (arg === '--series' || arg.startsWith('--series=')) {
+      const name = arg === '--series' ? value() : browserOptionValue('--series', arg.slice('--series='.length));
       if (series !== undefined && series !== name) throw new Error('Conflicting --series values');
       series = name;
     }

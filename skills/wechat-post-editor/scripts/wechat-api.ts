@@ -8,6 +8,7 @@ import { fileURLToPath } from "node:url";
 import { parseArgs as parseOptions } from "node:util";
 import { openEgoPreview, parseEgoSpaceId } from "./wechat-ego-artifacts.ts";
 import {
+  browserOptionValue,
   loadWechatExtendConfig,
   requireAccountAlias,
   resolveAccount,
@@ -580,8 +581,8 @@ function parseArgs(argv: string[]): CliArgs {
       args.collection = value();
     } else if (arg === '--no-collection') {
       args.collection = null;
-    } else if (arg === "--series") {
-      const name = value();
+    } else if (arg === "--series" || arg.startsWith("--series=")) {
+      const name = arg === "--series" ? value() : browserOptionValue("--series", arg.slice("--series=".length));
       if (args.series !== undefined && args.series !== name) throw new Error("Conflicting --series values");
       args.series = name;
     } else if (arg === "--theme") {

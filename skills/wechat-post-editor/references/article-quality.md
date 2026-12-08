@@ -8,7 +8,7 @@ The user's current instructions take priority over the precedent. If there is no
 
 ## Series templates
 
-Use a named template for a new Markdown article after identifying its series. Select it with `series: product-comparison` in frontmatter or `--series product-comparison` on the Markdown converter, API or explicit Chrome article command. If two names are provided, they must agree. An explicit `--theme` or `--color` belongs to standalone rendering. An article without a series uses the configured theme and color.
+Use a named template for a new Markdown article after identifying its series. Select it with `series: product-comparison` in frontmatter or `--series product-comparison` on the Markdown converter, API or explicit Chrome article command. The option also accepts `--series=product-comparison`. If two names are provided, they must agree. An explicit `--theme` or `--color` belongs to standalone rendering. An article without a series uses the configured theme and color.
 
 | Label | Series ID | Confirmed reference |
 | --- | --- | --- |

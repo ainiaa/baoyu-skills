@@ -217,6 +217,42 @@ test('Markdown entry points keep each named series on its own template', t => {
   assert.match(missing.stderr, /unknown series.*missing-series/i);
 });
 
+test('series flags never silently fall back to the standalone theme', t => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'wx-series-flags-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const prefs = path.join(dir, '.baoyu-skills', 'wechat-post-editor');
+  fs.mkdirSync(prefs, { recursive: true });
+  fs.writeFileSync(path.join(prefs, 'EXTEND.md'), 'default_publish_method: api\n');
+  const post = path.join(dir, 'post.md');
+  fs.writeFileSync(post, '# 文章标题\n\n## 小标题\n\n正文。');
+  const run = (script: string, ...flags: string[]) => spawnSync('bun', [path.join(import.meta.dirname, script), ...flags], {
+    cwd: dir, encoding: 'utf8', env: { ...process.env, TMPDIR: dir },
+  });
+
+  for (const [script, ...flags] of [['md-to-wechat.ts'], ['wechat-api.ts', '--dry-run']]) {
+    const output = run(script!, '--series=project-docs', 'post.md', ...flags);
+    assert.equal(output.status, 0, output.stderr);
+    assert.equal(JSON.parse(output.stdout).series, 'project-docs', script);
+  }
+
+  for (const [args, message] of [
+    [['--seres', 'project-docs', 'post.md'], /Unknown option: --seres/],
+    [['post.md', '--series'], /--series requires a value/],
+    [['--series=', 'post.md'], /--series requires a value/],
+    [['post.md', 'post.md'], /one Markdown input/i],
+  ] as const) {
+    const rejected = run('md-to-wechat.ts', ...args);
+    assert.notEqual(rejected.status, 0);
+    assert.match(rejected.stderr, message);
+    assert.equal(rejected.stdout, '');
+  }
+
+  fs.writeFileSync(post, '---\nseries: project-docs\n---\n\n# 文章标题\n\n正文。');
+  const browser = run('wechat-article.ts', '--markdown', 'post.md', '--series=converge', '--cdp-port', '1');
+  assert.notEqual(browser.status, 0);
+  assert.match(browser.stderr, /Conflicting series in --series and Markdown frontmatter/);
+});
+
 test('the built-in comparison and practical guide templates keep their distinct visual rules', t => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'wx-built-in-series-'));
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));

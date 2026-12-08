@@ -1,7 +1,7 @@
 import { parseFrontmatter, removeDuplicateArticleTitle, replaceMarkdownImagesWithPlaceholders } from './wechat-markdown.ts';
 import { serializeArticleFrontmatter } from './wechat-yaml.ts';
 import { openEgoPreview, parseEgoSpaceId, renderMermaidInEgo } from './wechat-ego-artifacts.ts';
-import { loadWechatExtendConfig } from './wechat-extend-config.ts';
+import { browserOptionValue, loadWechatExtendConfig } from './wechat-extend-config.ts';
 import { loadSeriesStyle, renderSeriesHtml } from './wechat-series-style.ts';
 import type { ArticleImage } from './wechat-html-images.ts';
 import fs from "node:fs";
@@ -176,20 +176,30 @@ async function main(): Promise<void> {
   let renderMermaidWithChrome = false;
   let egoSpaceId: number | undefined;
   let preview = false;
+  let positionalOnly = false;
 
   for (let i = 0; i < args.length; i++) {
     const arg = args[i]!;
-    if (arg === "--title" && args[i + 1]) {
-      title = args[++i];
-    } else if (arg === "--series") {
-      const name = args[++i];
-      if (!name || name.startsWith("--")) throw new Error("--series requires a name");
+    if (!positionalOnly && arg === '--') {
+      positionalOnly = true;
+      continue;
+    }
+    if (positionalOnly || !arg.startsWith('-')) {
+      if (markdownPath !== undefined) throw new Error('Expected one Markdown input file');
+      markdownPath = arg;
+      continue;
+    }
+    const value = () => browserOptionValue(arg, args[++i]);
+    if (arg === "--title") {
+      title = value();
+    } else if (arg === "--series" || arg.startsWith("--series=")) {
+      const name = arg === "--series" ? value() : browserOptionValue("--series", arg.slice("--series=".length));
       if (series !== undefined && series !== name) throw new Error("Conflicting --series values");
       series = name;
-    } else if (arg === "--theme" && args[i + 1]) {
-      theme = args[++i];
-    } else if (arg === "--color" && args[i + 1]) {
-      color = args[++i];
+    } else if (arg === "--theme") {
+      theme = value();
+    } else if (arg === "--color") {
+      color = value();
     } else if (arg === "--cite") {
       citeStatus = true;
     } else if (arg === "--no-cite") {
@@ -200,8 +210,8 @@ async function main(): Promise<void> {
       egoSpaceId = parseEgoSpaceId(args[++i]);
     } else if (arg === "--preview") {
       preview = true;
-    } else if (!arg.startsWith("-")) {
-      markdownPath = arg;
+    } else {
+      throw new Error("Unknown option: " + arg);
     }
   }
 
