@@ -114,13 +114,13 @@ For up to nine images, use the [Ego image-text workflow](references/ego-posting.
 
 ## Article Posting Workflow (文章)
 
-For an existing article update, start with [the original draft and final version checks](references/article-posting.md#update-part-of-an-existing-draft). Use Ego to confirm the account, draft ID, and final version before any editor change. Every body edit, including a one-line correction, requires a full-article layout review before completing the task. After saving, reopen the same draft from 「草稿箱」 in Ego and check the actual WeChat preview from the first section through the references at mobile and desktop widths.
+Use the [article review checklist](references/article-quality.md#article-review-checklist) for every new article and body edit. For an existing article update, start with [the original draft and final version checks](references/article-posting.md#update-part-of-an-existing-draft) before touching the editor.
 
 ```
 - [ ] Step 0: Load preferences (EXTEND.md)
 - [ ] Step 0.5: Resolve account (multi-account only — see references/multi-account.md)
 - [ ] Step 1: Determine input type
-- [ ] Step 1.5: Match prior series and review the complete article
+- [ ] Step 1.5: Match the series and start the article review checklist
 - [ ] Step 2: Select method and configure credentials
 - [ ] Step 3: Resolve theme/color and validate metadata
 - [ ] Step 4: Publish to WeChat
@@ -133,19 +133,17 @@ Load EXTEND.md (see Preferences), including article declarations. If preferences
 
 ### Step 1: Determine Input Type
 
-| Input | Detection | Next |
-|-------|-----------|------|
-| HTML file | Path ends `.html`, file exists | Skip to Step 3 |
-| Markdown file | Path ends `.md`, file exists | Step 2 |
-| Plain text | Not a file path, or file doesn't exist | Save to markdown, then Step 2 |
+| Input | Detection |
+|-------|-----------|
+| HTML file | Path ends `.html`, file exists |
+| Markdown file | Path ends `.md`, file exists |
+| Plain text | Not a file path, or file doesn't exist |
 
-**Plain text**: save to `post-to-wechat/YYYY-MM-DD/<slug>.md` (slug = 2-4 meaningful words, kebab-case, Chinese translated to English), then treat as markdown.
+Save plain text to `post-to-wechat/YYYY-MM-DD/<slug>.md` and treat it as Markdown. Use 2–4 meaningful English words in kebab-case for the slug. All article inputs continue to Step 1.5.
 
-### Step 1.5: Series, writing and visuals
+### Step 1.5: Series and article review checklist
 
-For a new article or a requested revision, read [article-quality.md](references/article-quality.md) before syncing. For a series, inspect the actual earlier articles and their saved/rendered styles, then select that series' [named template](references/article-quality.md#series-templates) for new Markdown drafts. A shared subject or account does not establish a series. When updating an existing draft, preserve the confirmed original styling unless the user requests a restyle. Review the complete final draft for natural expression, factual consistency and unverified claims. By default deliver an illustrated article with a cover and relevant body figures; use tables or diagrams when they clarify the topic. Honor explicit text-only, unchanged-content, no-image, or other user instructions. If a required reference or asset is unavailable, state the gap rather than claiming completion.
-
-For an already-finished article supplied solely for syncing, review and identify problems; make corrections and add figures within the user's authorization, preserving meaning. Do not silently rewrite user-specified wording or invent facts. Do not treat a successful renderer or a checklist as a substitute for reading the article.
+Start the [article review checklist](references/article-quality.md#article-review-checklist) before syncing and complete its post-save items when the draft is reopened. For a series, inspect the actual earlier articles and their saved/rendered styles, then select that series' [named template](references/article-quality.md#series-templates) for new Markdown drafts. A shared subject or account does not establish a series. Follow [the illustration guidance](references/article-quality.md#prepare-illustrations) for cover and body images.
 
 ### Step 2: Select Publishing Method and Configure
 
@@ -245,7 +243,7 @@ Parameters and placeholder flow: `references/article-posting.md`.
 
 ### Step 5: Completion Report
 
-For an Ego article, report the account, title and draft ID, the result of reopening from 「草稿箱」, the result of the full-article layout review in the actual preview, and the verified declaration selections. Report unverified checks or an unknown save outcome explicitly. Include relevant source or generated file paths. For API draft results, report `media_id`, title, summary, image count and applied comment settings. A draft save ends with the article in the draft box.
+For every article, report the status of each applicable checklist item, including any pending checks and their reasons. For an Ego article, include the account, title and draft ID, and the verified declaration selections. For an API draft, include `media_id`, title, summary, image count and applied comment settings. State any unknown save outcome explicitly. Include relevant source or generated file paths. A draft save ends with the article in the draft box.
 
 ## Feature Comparison
 

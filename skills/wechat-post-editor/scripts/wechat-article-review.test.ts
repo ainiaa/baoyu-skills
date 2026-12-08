@@ -106,7 +106,7 @@ test('the Skill routes existing articles through pre-edit confirmation and post-
   const after = workflow.split('### After saving in Ego')[1] ?? '';
   assert.match(before, /original draft[\s\S]*appmsgid[\s\S]*confirmed final version/i);
   assert.match(before, /autosav/i);
-  assert.match(read('SKILL.md'), /Every body edit, including a one-line correction, requires a full-article layout review/i);
+  assert.match(read('SKILL.md'), /article-quality\.md#article-review-checklist/i);
   assert.match(before, /compare the entire edited body[\s\S]*including sections outside the changed range/i);
   assert.match(after, /Ego[\s\S]*草稿箱[\s\S]*appmsgid[\s\S]*wechat-article-review\.ts/i);
   assert.match(after, /WeChat preview[\s\S]*body[\s\S]*tables[\s\S]*figures[\s\S]*references/i);
@@ -117,4 +117,18 @@ test('the Skill routes existing articles through pre-edit confirmation and post-
   for (const file of ['SKILL.md', 'references/article-posting.md', 'references/ego-posting.md']) {
     assert.match(read(file), /article-quality\.md#check-what-was-actually-saved/, file);
   }
+});
+
+test('every article input uses the same default writing and layout checklist', () => {
+  const read = (file: string) => fs.readFileSync(new URL(`../${file}`, import.meta.url), 'utf8');
+  const skill = read('SKILL.md');
+  const quality = read('references/article-quality.md');
+  const inputs = skill.split('### Step 1: Determine Input Type')[1]?.split('### Step 1.5:')[0] ?? '';
+  assert.match(inputs, /All article inputs continue to Step 1\.5/i);
+  const checklist = quality.split('## Article review checklist')[1]?.split('\n## ')[0] ?? '';
+  assert.match(checklist, /by default for every new article and body edit, including a one-line correction/i);
+  assert.match(checklist, /^- \[ \] \*\*Writing and expression\.?\*\*.*after the last substantive change and before writing to the editor.*flag issues outside the authorized edit without rewriting them/im);
+  assert.match(checklist, /^- \[ \] \*\*Full-article layout\.?\*\*.*320, 390 and 1024 pixels/im);
+  const completion = skill.split('### Step 5: Completion Report')[1]?.split('## Feature Comparison')[0] ?? '';
+  assert.match(completion, /report the status of each applicable checklist item/i);
 });
