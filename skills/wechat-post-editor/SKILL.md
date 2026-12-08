@@ -114,7 +114,7 @@ For up to nine images, use the [Ego image-text workflow](references/ego-posting.
 
 ## Article Posting Workflow (文章)
 
-For an existing article update, start with [the original draft and final version checks](references/article-posting.md#update-part-of-an-existing-draft). Use Ego to confirm the account, draft ID, and final version before any editor change. After saving, reopen the same draft from 「草稿箱」 in Ego and verify it against the confirmed version.
+For an existing article update, start with [the original draft and final version checks](references/article-posting.md#update-part-of-an-existing-draft). Use Ego to confirm the account, draft ID, and final version before any editor change. Every body edit, including a one-line correction, requires a full-article layout review before completing the task. After saving, reopen the same draft from 「草稿箱」 in Ego and check the actual WeChat preview from the first section through the references at mobile and desktop widths.
 
 ```
 - [ ] Step 0: Load preferences (EXTEND.md)
@@ -245,7 +245,7 @@ Parameters and placeholder flow: `references/article-posting.md`.
 
 ### Step 5: Completion Report
 
-For an Ego article, report the account, title and draft ID, the result of reopening from 「草稿箱」, the checks completed in the actual preview, and the verified declaration selections. Report unverified checks or an unknown save outcome explicitly. Include relevant source or generated file paths. For API draft results, report `media_id`, title, summary, image count and applied comment settings. A draft save ends with the article in the draft box.
+For an Ego article, report the account, title and draft ID, the result of reopening from 「草稿箱」, the result of the full-article layout review in the actual preview, and the verified declaration selections. Report unverified checks or an unknown save outcome explicitly. Include relevant source or generated file paths. For API draft results, report `media_id`, title, summary, image count and applied comment settings. A draft save ends with the article in the draft box.
 
 ## Feature Comparison
 

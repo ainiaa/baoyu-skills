@@ -106,8 +106,11 @@ test('the Skill routes existing articles through pre-edit confirmation and post-
   const after = workflow.split('### After saving in Ego')[1] ?? '';
   assert.match(before, /original draft[\s\S]*appmsgid[\s\S]*confirmed final version/i);
   assert.match(before, /autosav/i);
+  assert.match(read('SKILL.md'), /Every body edit, including a one-line correction, requires a full-article layout review/i);
+  assert.match(before, /compare the entire edited body[\s\S]*including sections outside the changed range/i);
   assert.match(after, /Ego[\s\S]*草稿箱[\s\S]*appmsgid[\s\S]*wechat-article-review\.ts/i);
   assert.match(after, /WeChat preview[\s\S]*body[\s\S]*tables[\s\S]*figures[\s\S]*references/i);
+  assert.match(after, /first section to the last reference at 320, 390 and 1024 pixels\. Include sections outside the edit/i);
   assert.match(after, /文字原创[\s\S]*个人观点，仅供参考/);
   assert.match(before, /Apply the resolved declarations to both partial and full updates/);
   assert.match(after, /articleIndex[\s\S]*grouped draft/i);

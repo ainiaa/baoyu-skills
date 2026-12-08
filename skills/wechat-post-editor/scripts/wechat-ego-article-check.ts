@@ -204,13 +204,20 @@ const previewStyleDifferences = String.raw`function previewStyleDifferences(html
   const approved = document.createElement('template');
   approved.innerHTML = html;
   const preview = document.querySelector('#js_content');
-  const tags = 'section,h1,h2,h3,h4,h5,h6,p,li,blockquote,figcaption,table,th,td,pre,i';
+  const contentTags = 'h1,h2,h3,h4,h5,h6,p,li,blockquote,figcaption,th,td,pre,img';
+  const tags = contentTags + ',section,div,ul,ol,figure,table,caption,hr,code,i,em,strong,span';
+  const sides = ['top', 'right', 'bottom', 'left'];
   const properties = [
-    'text-align', 'font-size', 'line-height', 'font-weight', 'color', 'background-color',
-    'border-left-width', 'border-left-style', 'border-left-color', 'table-layout', 'display',
+    'display', 'box-sizing', 'width', 'max-width', 'min-width', 'height', 'max-height', 'min-height',
+    'text-align', 'font-size', 'font-family', 'font-style', 'line-height', 'font-weight', 'letter-spacing',
+    'color', 'background-color', 'white-space', 'overflow-wrap', 'word-break', 'table-layout', 'border-collapse',
+    'list-style-type', 'vertical-align', 'object-fit', 'text-indent',
+    ...sides.flatMap(side => ['margin-' + side, 'padding-' + side, ...['width', 'style', 'color'].map(part => 'border-' + side + '-' + part)]),
+    ...['top-left', 'top-right', 'bottom-left', 'bottom-right'].map(corner => 'border-' + corner + '-radius'),
   ];
   const collect = root => Array.from(root.querySelectorAll(tags))
-    .filter(el => el.textContent?.trim() || el.matches('table,th,td'));
+    .filter(el => el.textContent?.trim() || el.matches('img,hr,table,th,td') || !!el.querySelector('img,hr,table'))
+    .filter(el => !el.matches('img.ProseMirror-separator') || ['src', 'data-src', 'data-original'].some(name => el.getAttribute(name)));
   const displayed = new Map();
   for (const item of collect(preview)) {
     const nodes = displayed.get(item.localName) ?? [];
@@ -241,23 +248,50 @@ const previewStyleDifferences = String.raw`function previewStyleDifferences(html
     return value;
   };
   const weight = value => value === 'bold' ? '700' : value === 'normal' ? '400' : value;
-  const dimension = (value, fontSize) => {
-    if (/^\d+(?:\.\d+)?px$/.test(value)) return parseFloat(value);
-    if (fontSize !== undefined && /^\d+(?:\.\d+)?$/.test(value)) return Number(value) * fontSize;
+  const fontFamily = value => value.replace(/["']/g, '').replace(/\s*,\s*/g, ',').toLowerCase();
+  const computed = new WeakMap();
+  const styleOf = element => {
+    if (!element) return undefined;
+    if (!computed.has(element)) computed.set(element, getComputedStyle(element));
+    return computed.get(element);
+  };
+  const hidden = (element, readStyle) => {
+    let visibility;
+    for (let node = element; node; node = node.parentElement) {
+      const style = readStyle(node);
+      visibility ||= style.getPropertyValue('visibility');
+      if (node.hasAttribute('hidden') || style.getPropertyValue('display') === 'none' ||
+          style.getPropertyValue('content-visibility') === 'hidden' || parseFloat(style.getPropertyValue('opacity')) === 0) return true;
+    }
+    return visibility === 'hidden' || visibility === 'collapse';
+  };
+  const dimension = (value, property, shown) => {
+    const match = /^(-?(?:\d+(?:\.\d+)?|\.\d+))(px|em|rem|%)?$/.exec(value);
+    if (!match) return undefined;
+    const number = Number(match[1]);
+    const unit = match[2];
+    if (unit === 'px' || number === 0) return number;
+    if (unit === 'rem') return number * parseFloat(styleOf(document.documentElement).getPropertyValue('font-size'));
+    const needsFont = unit === 'em' || (unit === '%' && ['font-size', 'line-height'].includes(property)) || (!unit && property === 'line-height');
+    if (needsFont) {
+      const basis = property === 'font-size' ? shown.parentElement : shown;
+      return number * parseFloat(styleOf(basis)?.getPropertyValue('font-size')) / (unit === '%' ? 100 : 1);
+    }
     return undefined;
   };
-  const same = (property, wanted, actual) => {
+  const same = (property, wanted, shown, actual, typed) => {
     const value = actual.getPropertyValue(property) || '';
     if (property === 'text-align') return aligned(wanted, actual.direction) === aligned(value, actual.direction);
     if (property === 'font-weight') return weight(wanted) === weight(value);
+    if (property === 'font-family') return fontFamily(wanted) === fontFamily(value);
     if (property.endsWith('color')) return canonicalColor(wanted) === canonicalColor(value);
-    if (property === 'line-height' || property === 'font-size') {
-      const fontSize = property === 'line-height' ? dimension(actual.getPropertyValue('font-size')) : undefined;
-      const expectedSize = dimension(wanted, fontSize);
-      const currentSize = dimension(value, fontSize);
-      return expectedSize === undefined || (currentSize !== undefined && Math.abs(expectedSize - currentSize) < 0.3);
-    }
-    return wanted === value;
+    // For box sizes the typed computed value retains percentages and auto instead of viewport-specific pixels.
+    const computedValue = /^(?:(?:max-|min-)?(?:width|height)|margin-|padding-)/.test(property)
+      ? (typed?.get(property)?.toString() || value) : value;
+    if (wanted === computedValue) return true;
+    const expectedSize = dimension(wanted, property, shown);
+    const observedSize = dimension(computedValue, property, shown);
+    return Number.isFinite(expectedSize) && Number.isFinite(observedSize) && Math.abs(expectedSize - observedSize) < 0.3;
   };
 
   const positions = new Map();
@@ -266,20 +300,24 @@ const previewStyleDifferences = String.raw`function previewStyleDifferences(html
     const tag = element.localName;
     const index = positions.get(tag) ?? 0;
     positions.set(tag, index + 1);
+    const shown = displayed.get(tag)?.[index];
+    if (element.matches(contentTags) && !hidden(element, node => node.style) && (!shown || hidden(shown, styleOf))) {
+      differences.push(tag + ' ' + (index + 1) + ' not visible');
+      continue;
+    }
     const rules = properties.flatMap(property => {
-      if (property === 'display' && tag !== 'i') return [];
       const value = (element.style.getPropertyValue(property) || '').trim();
       return value && !/^(?:inherit|initial|unset|revert|currentcolor|bolder|lighter|match-parent|var\()/i.test(value) ? [[property, value]] : [];
     });
     if (!rules.length) continue;
-    const shown = displayed.get(tag)?.[index];
     if (!shown) {
       differences.push(tag + ' ' + (index + 1) + ' missing');
       continue;
     }
-    const actual = getComputedStyle(shown);
+    const actual = styleOf(shown);
+    const typed = shown.computedStyleMap?.();
     for (const [property, value] of rules) {
-      if (!same(property, value, actual)) differences.push(tag + ' ' + (index + 1) + ' ' + property);
+      if (!same(property, value, shown, actual, typed)) differences.push(tag + ' ' + (index + 1) + ' ' + property);
     }
   }
   return differences;
@@ -288,10 +326,15 @@ const previewStyleDifferences = String.raw`function previewStyleDifferences(html
 const previewLayout = `(() => {
   const body = document.querySelector('#js_content');
   const bounds = body.getBoundingClientRect();
-  const images = [...body.querySelectorAll('img')].flatMap((img, index) => img.complete && img.naturalWidth > 0 && img.getBoundingClientRect().width > 0 ? [] : [index]);
-  const overflow = [...body.querySelectorAll('h1,h2,h3,h4,h5,h6,p,blockquote,li,a,table,th,td,img,pre')].filter(node => {
+  const images = [...body.querySelectorAll('img')].flatMap((img, index) => {
+    const box = img.getBoundingClientRect();
+    return img.complete && img.naturalWidth > 0 && box.width > 0 && box.height > 0 ? [] : [index];
+  });
+  const overflow = [...body.querySelectorAll('section,div,h1,h2,h3,h4,h5,h6,p,blockquote,li,a,table,th,td,figure,figcaption,img,pre,code')].filter(node => {
     const box = node.getBoundingClientRect();
-    return box.width > 0 && (box.left < bounds.left - 2 || box.right > bounds.right + 2 || (node.clientWidth > 0 && node.scrollWidth > node.clientWidth + 2));
+    if (box.width <= 0) return false;
+    const verticalClip = node.clientHeight > 0 && node.scrollHeight > node.clientHeight + 2 && ['hidden', 'clip'].includes(getComputedStyle(node).overflowY);
+    return verticalClip || box.left < bounds.left - 2 || box.right > bounds.right + 2 || (node.clientWidth > 0 && node.scrollWidth > node.clientWidth + 2);
   }).map(node => node.localName);
   if (bounds.width <= 0 || body.scrollWidth > body.clientWidth + 2 || bounds.right > document.documentElement.clientWidth + 2) overflow.unshift('body');
   return { width: document.documentElement.clientWidth, images, overflow };

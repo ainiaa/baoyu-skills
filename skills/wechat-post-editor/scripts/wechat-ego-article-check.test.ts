@@ -141,8 +141,10 @@ test('the ordinary article route captures the original and checks the prepared e
 });
 
 test('the ordinary article route checks a fresh draft-box editor and the actual WeChat card preview at three widths', async () => {
-  const b = browser({ rendered: { ...final, html: final.html.replace('?wx_fmt=png', '?wx_fmt=webp').replace('<a href="https://example.test/ref">https://example.test/ref</a>', 'https://example.test/ref') } });
-  const result = await runEgoArticleCheck(b.task, config, 'after-save', final);
+  const originalLink = '<a href="https://example.test/ref">https://example.test/ref</a>';
+  const editor = { ...final, html: final.html.replace(originalLink, originalLink.replace('<a ', '<a style="color:#123947" ')) };
+  const b = browser({ editor, rendered: { ...final, html: final.html.replace('?wx_fmt=png', '?wx_fmt=webp').replace(originalLink, 'https://example.test/ref') } });
+  const result = await runEgoArticleCheck(b.task, config, 'after-save', editor);
   assert.equal(result.stage, 'after-save');
   assert.deepEqual(b.actions, ['dashboard', 'draft-box', 'open-edit-card', 'read-editor', 'open-preview-card', 'width:320', 'width:390', 'width:1024', 'restore']);
 });
@@ -165,6 +167,53 @@ test('the saved preview rejects changes to approved typography, table colors and
   ]) {
     const drift = browser({ editor: article, rendered: { ...article, html: html.replace(from!, to!) } });
     await assert.rejects(runEgoArticleCheck(drift.task, config, 'after-save', article), new RegExp('样式.*' + property));
+  }
+});
+
+test('a one-line body edit still checks layout outside the edited paragraph', async t => {
+  const img = 'https://mmbiz.qpic.cn/mmbiz_png/layout/0';
+  const html = '<section style="font-size:16px">'
+    + '<h2 style="display:table;font-size:1.25em;margin-top:2em">第一章</h2><p>新正文，只改这一句。</p>'
+    + '<blockquote style="padding-left:14px">保留引用</blockquote>'
+    + '<figure><img style="width:100%;border-top-left-radius:8px" src="' + img + '"><figcaption>保留图注</figcaption></figure>'
+    + '<table style="border-collapse:collapse"><tr><td style="border-top-width:1px;border-top-style:solid;padding-left:6px">表格数据</td></tr></table>'
+    + '<pre><code style="white-space:pre-wrap">bun run verify</code></pre>'
+    + '<p>参考 <i style="overflow-wrap:anywhere">https://example.test/reference</i></p></section>';
+  const editor = { ...final, html };
+  const old = { ...editor, html: html.replace('新正文，只改这一句。', '原来的正文。') };
+  const rendered = { ...editor, html: html.replace('1.25em', '20px').replace('2em', '40px') };
+  assert.equal((await runEgoArticleCheck(browser({ editor, rendered }).task, config, 'after-save', editor, old)).stage, 'after-save');
+  for (const [from, to, property] of [
+    ['display:table', 'display:block', 'display'],
+    ['font-size:20px', 'font-size:24px', 'font-size'],
+    ['40px', '0px', 'margin-top'],
+    ['padding-left:14px', 'padding-left:0px', 'padding-left'],
+    ['width:100%', 'width:60%', 'width'],
+    ['border-top-left-radius:8px', 'border-top-left-radius:0px', 'border-top-left-radius'],
+    ['border-collapse:collapse', 'border-collapse:separate', 'border-collapse'],
+    ['border-top-width:1px', 'border-top-width:0px', 'border-top-width'],
+    ['white-space:pre-wrap', 'white-space:nowrap', 'white-space'],
+    ['overflow-wrap:anywhere', 'overflow-wrap:normal', 'overflow-wrap'],
+  ] as const) {
+    await t.test(property, async () => {
+      const shifted = { ...rendered, html: rendered.html.replace(from, to) };
+      const { task, actions } = browser({ editor, rendered: shifted });
+      await assert.rejects(runEgoArticleCheck(task, config, 'after-save', editor, old), new RegExp('样式.*' + property));
+      assert.equal(actions.at(-1), 'restore');
+    });
+  }
+});
+
+test('the layout check rejects a hidden untouched section when the preview HTML still contains its text', async () => {
+  const html = '<p>修订后的开头</p><section><h2>另一章</h2><p>这段必须可见。</p></section><p style="display:none">隐藏备注</p>';
+  const editor = { ...final, html };
+  const original = { ...editor, html: html.replace('修订后的开头', '旧开头') };
+  const valid = browser({ editor, rendered: editor });
+  assert.equal((await runEgoArticleCheck(valid.task, config, 'after-save', editor, original)).stage, 'after-save');
+  for (const style of ['display:none', 'visibility:hidden', 'opacity:0', 'content-visibility:hidden']) {
+    const rendered = { ...editor, html: html.replace('<section>', `<section style="${style}">`) };
+    const invalid = browser({ editor, rendered });
+    await assert.rejects(runEgoArticleCheck(invalid.task, config, 'after-save', editor, original), /预览样式.*not visible/);
   }
 });
 
