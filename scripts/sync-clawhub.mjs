@@ -7,7 +7,6 @@ import path from "node:path";
 import os from "node:os";
 
 import {
-  listReleaseFiles,
   mimeType,
   readSkillMetadataVersion,
   validateSelfContainedRelease,
@@ -347,8 +346,7 @@ async function collectReleaseFiles(root, expectedVersion = "") {
   if (expectedVersion) {
     await validateSkillMetadataVersion(root, expectedVersion);
   }
-  await validateSelfContainedRelease(root);
-  return listReleaseFiles(root);
+  return validateSelfContainedRelease(root);
 }
 
 function buildFingerprint(files) {

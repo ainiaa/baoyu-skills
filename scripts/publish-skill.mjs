@@ -6,7 +6,6 @@ import os from "node:os";
 import path from "node:path";
 
 import {
-  listReleaseFiles,
   mimeType,
   validateSelfContainedRelease,
   validateSkillMetadataVersion,
@@ -27,8 +26,7 @@ async function main() {
     : "";
 
   await validateSkillMetadataVersion(skillDir, options.version);
-  await validateSelfContainedRelease(skillDir);
-  const files = await listReleaseFiles(skillDir);
+  const files = await validateSelfContainedRelease(skillDir);
   if (files.length === 0) {
     throw new Error(`Skill directory is empty: ${skillDir}`);
   }
