@@ -78,6 +78,7 @@ ${READER} <url> --adapter youtube --output transcript.md
 | `--interaction-timeout <ms>` | Login/CAPTCHA wait timeout (default: 600000 = 10 min) |
 | `--interaction-poll-interval <ms>` | Interaction poll interval (default: 1500) |
 | `--download-media` | Download images/videos to local `imgs/` and `videos/`, rewrite links. Requires `--output` |
+| `--allow-remote-markdown-fallback` | Use only with the user's authorization to send a public HTTPS page URL to defuddle.md |
 | `--media-dir <dir>` | Base directory for downloaded media (default: `--output` directory) |
 | `--cdp-url <url>` | Reuse existing Chrome DevTools Protocol endpoint |
 | `--browser-path <path>` | Custom Chrome/Chromium binary path |

@@ -42,7 +42,7 @@ export const genericAdapter: Adapter = {
 
     const snapshot = await captureNormalizedPageSnapshot(context.browser);
     const converted = await convertHtmlToMarkdown(snapshot.html, snapshot.finalUrl, {
-      enableRemoteMarkdownFallback: context.outputFormat === "markdown",
+      enableRemoteMarkdownFallback: context.outputFormat === "markdown" && context.enableRemoteMarkdownFallback === true,
       preserveBase64Images: context.downloadMedia,
     });
     const document = {

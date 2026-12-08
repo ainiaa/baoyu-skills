@@ -1,5 +1,6 @@
+import { createHash, randomUUID } from "node:crypto";
 import path from "node:path";
-import { mkdir, writeFile } from "node:fs/promises";
+import { mkdir, rename, unlink, writeFile } from "node:fs/promises";
 import {
   buildFileName,
   isDataUri,
@@ -130,8 +131,16 @@ export async function downloadMediaAssets(
       await mkdir(targetDir, { recursive: true });
 
       const fileName = buildFileName(kind, nextIndex, sourceUrl, outputExtension, asset.fileNameHint);
-      const absolutePath = path.join(targetDir, fileName);
-      await writeFile(absolutePath, bytes);
+      const { name, ext } = path.parse(fileName);
+      const digest = createHash("sha256").update(bytes).digest("hex");
+      const absolutePath = path.join(targetDir, name + "-" + digest + ext);
+      const temporaryPath = path.join(targetDir, "." + randomUUID() + ".tmp");
+      try {
+        await writeFile(temporaryPath, bytes, { flag: "wx" });
+        await rename(temporaryPath, absolutePath);
+      } finally {
+        await unlink(temporaryPath).catch(() => {});
+      }
 
       replacements.push({
         url: asset.url,
