@@ -11,7 +11,7 @@ body { max-width: 720px; margin: 0 auto; padding: 0 18px; background-color: #fff
 #output pre code { color: inherit; font-family: Menlo, monospace; font-size: 15px; white-space: pre-wrap; overflow-wrap: anywhere; }
 #output code { font-size: 15px; overflow-wrap: anywhere; }
 #output figure { margin: 22px 0 24px; }
-#output img { display: block; max-width: 100%; height: auto; margin: 0 auto 14px; border: 1px solid #e2e8f0; border-radius: 8px; }
+#output img { display: block; box-sizing: border-box; width: 100%; max-width: 100%; height: auto; margin: 0 auto 14px; border: 1px solid #e2e8f0; border-radius: 8px; }
 #output figcaption { color: #475569; font-size: 14px; line-height: 1.7; text-align: center; overflow-wrap: anywhere; }
 #output a { color: #0d9488; overflow-wrap: anywhere; word-break: break-word; }
 #output hr { margin: 24px 0; border: 0; border-top: 1px solid #e2e8f0; }

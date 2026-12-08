@@ -129,14 +129,16 @@ export function srcsetCandidates(value: string): Array<{ url: string; descriptor
   return result;
 }
 
-export type ArticleImage = { originalPath: string; localPath: string; placeholder: string };
+export type ArticleImage = { originalPath: string; localPath: string; placeholder: string; alt?: string; style?: string };
 
 // Restore renderer text tokens before walking the HTML, so both image syntaxes share one order.
-export function restoreMarkdownImages(html: string, images: ArticleImage[]): string {
+export function restoreMarkdownImages(html: string, images: ArticleImage[], mode: 'restore' | 'style-inlining' = 'restore'): string {
   if (!images.length) return html;
   const byToken = new Map(images.map(image => [image.placeholder, image]));
   const seen = new Set<string>();
   const edits: Array<{ start: number; end: number; html: string }> = [];
+  const attribute = (name: string, value: string) =>
+    ' ' + name + '="' + value.replaceAll('&', '&amp;').replaceAll('"', '&quot;').replaceAll('<', '&lt;') + '"';
   function visit(parent: DefaultTreeAdapterTypes.ParentNode): void {
     for (const node of parent.childNodes) {
       if ('tagName' in node && !['script', 'style', 'template'].includes(node.tagName)) visit(node);
@@ -148,9 +150,13 @@ export function restoreMarkdownImages(html: string, images: ArticleImage[]): str
         if (!image) continue;
         if (seen.has(match[0])) throw new Error('Ambiguous image placeholder ' + match[0]);
         seen.add(match[0]);
-        const src = (image.localPath || image.originalPath).replaceAll('&', '&amp;').replaceAll('"', '&quot;').replaceAll('<', '&lt;');
+        const src = attribute('src', mode === 'style-inlining' ? image.originalPath : image.localPath || image.originalPath);
+        const appearance = mode === 'style-inlining'
+          ? attribute('data-wechat-image-placeholder', image.placeholder)
+          : attribute('style', image.style ?? 'display: block; width: 100%; margin: 1.5em auto;');
+        const alt = image.alt === undefined ? '' : attribute('alt', image.alt);
         const start = startOffset + match.index!;
-        edits.push({ start, end: start + match[0].length, html: '<img src="' + src + '" style="display: block; width: 100%; margin: 1.5em auto;">' });
+        edits.push({ start, end: start + match[0].length, html: '<img' + src + alt + appearance + '>' });
       }
     }
   }

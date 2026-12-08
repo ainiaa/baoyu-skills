@@ -1,8 +1,9 @@
-import { parseFrontmatter, replaceMarkdownImagesWithPlaceholders } from './wechat-markdown.ts';
+import { parseFrontmatter, removeDuplicateArticleTitle, replaceMarkdownImagesWithPlaceholders } from './wechat-markdown.ts';
 import { serializeArticleFrontmatter } from './wechat-yaml.ts';
 import { openEgoPreview, parseEgoSpaceId, renderMermaidInEgo } from './wechat-ego-artifacts.ts';
 import { loadWechatExtendConfig } from './wechat-extend-config.ts';
-import { loadSeriesStyle } from './wechat-series-style.ts';
+import { loadSeriesStyle, renderSeriesHtml } from './wechat-series-style.ts';
+import type { ArticleImage } from './wechat-html-images.ts';
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -15,23 +16,15 @@ import {
   stripWrappingQuotes,
 } from "baoyu-md/src/content.ts";
 import { renderMarkdownDocument, resolveColorToken } from "baoyu-md/src/document.ts";
-import { buildHtmlDocument, inlineCss, loadCodeThemeCss, modifyHtmlStructure } from "baoyu-md/src/html-builder.ts";
 import { resolveContentImages } from "baoyu-md/src/images.ts";
 import { preprocessMermaidInMarkdown } from "baoyu-md/src/mermaid-preprocess.ts";
-
-interface ImageInfo {
-  placeholder: string;
-  localPath: string;
-  originalPath: string;
-  alt?: string;
-}
 
 interface ParsedResult {
   title: string;
   author: string;
   summary: string;
   htmlPath: string;
-  contentImages: ImageInfo[];
+  contentImages: ArticleImage[];
   series?: string;
 }
 
@@ -52,8 +45,9 @@ export async function convertMarkdown(
   const theme = options?.theme ?? preferences.default_theme ?? 'default';
   const primaryColor = resolveColorToken(options?.color ?? preferences.default_color);
 
+  const frontmatterTitle = stripWrappingQuotes(frontmatter.title ?? "");
   let title = stripWrappingQuotes(options?.title ?? "")
-    || stripWrappingQuotes(frontmatter.title ?? "")
+    || frontmatterTitle
     || extractTitleFromMarkdown(body);
   if (!title) {
     title = path.basename(markdownPath, path.extname(markdownPath));
@@ -68,7 +62,8 @@ export async function convertMarkdown(
   }
 
   let chromeRenderer: typeof import("baoyu-chrome-cdp/mermaid") | undefined;
-  const { markdown: mermaidProcessedBody, images: mermaidImages } = await preprocessMermaidInMarkdown(body, {
+  const articleBody = removeDuplicateArticleTitle(body, [title, frontmatterTitle]);
+  const { markdown: mermaidProcessedBody, images: mermaidImages } = await preprocessMermaidInMarkdown(articleBody, {
     baseDir,
     renderFn: async (code, outputPath, renderOptions) => {
       if (!options?.renderMermaidWithChrome) {
@@ -106,24 +101,23 @@ export async function convertMarkdown(
 
   const rendered = await renderMarkdownDocument(rewrittenMarkdown, {
     citeStatus,
-    keepTitle: false,
+    keepTitle: true,
     primaryColor,
     theme,
     ...(series ? { codeTheme: 'github', countStatus: false, isMacCodeBlock: false, isShowLineNumber: false, legend: 'alt' } : {}),
   });
-  const html = series
-    ? modifyHtmlStructure(await inlineCss(buildHtmlDocument(rendered.meta, series.css, rendered.contentHtml, loadCodeThemeCss('github'))))
-    : rendered.html;
-  fs.writeFileSync(htmlPath, html, "utf-8");
-
   const contentImages = await resolveContentImages(images, baseDir, tempDir, "md-to-wechat");
+  const output = series
+    ? await renderSeriesHtml(rendered.meta, series.css, rendered.contentHtml, contentImages)
+    : { html: rendered.html, images: contentImages };
+  fs.writeFileSync(htmlPath, output.html, "utf-8");
 
   return {
     title,
     author,
     summary,
     htmlPath,
-    contentImages,
+    contentImages: output.images,
     series: series?.name,
   };
 }

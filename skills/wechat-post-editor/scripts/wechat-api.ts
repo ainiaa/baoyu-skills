@@ -1,6 +1,6 @@
 import { parseFrontmatter } from "./wechat-markdown.ts";
 import { serializeOuter, parseFragment, type DefaultTreeAdapterTypes } from 'parse5';
-import { htmlMetadata, articleHtmlBody, savedArticleMarkup, imageElements, restoreMarkdownImages, srcsetCandidates } from './wechat-html-images.ts';
+import { htmlMetadata, articleHtmlBody, savedArticleMarkup, imageElements, restoreMarkdownImages, srcsetCandidates, type ArticleImage as ImageInfo } from './wechat-html-images.ts';
 import fs from "node:fs";
 import path from "node:path";
 import { runBunScript } from "./wechat-bun.ts";
@@ -49,12 +49,6 @@ interface PublishResponse {
   media_id?: string;
   errcode?: number;
   errmsg?: string;
-}
-
-interface ImageInfo {
-  placeholder: string;
-  localPath: string;
-  originalPath: string;
 }
 
 interface MarkdownRenderResult {

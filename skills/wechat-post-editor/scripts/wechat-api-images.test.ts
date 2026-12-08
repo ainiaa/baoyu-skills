@@ -112,7 +112,7 @@ test('new API drafts require every body image and gallery material', async t => 
   async function runMarkdown(imagePath: string) {
     await fs.writeFile('render-result.json', JSON.stringify({
       htmlPath: path.join(root, 'rendered.html'), contentImages: [
-        { placeholder: 'WECHATIMGPH_1', localPath: imagePath, originalPath: imagePath },
+        { placeholder: 'WECHATIMGPH_1', localPath: imagePath, originalPath: imagePath, alt: '版本图', style: 'border-radius: 8px' },
       ],
     }));
     await runWechatApi(['post.md', '--cover', 'good.png', '--account', 'fixture']);
@@ -121,6 +121,7 @@ test('new API drafts require every body image and gallery material', async t => 
   assert.equal(drafts.length, 7);
   await runMarkdown('good.png');
   assert.match(drafts.at(-1)!.content, /<img src="https:\/\/mmbiz\.qpic\.cn\/good"/);
+  assert.match(drafts.at(-1)!.content, /alt="版本图" style="border-radius: 8px"/);
   assert.doesNotMatch(drafts.at(-1)!.content, /WECHATIMGPH/);
   material = { media_id: 'use-filename' };
   await fs.writeFile('rendered.html', '<body>WECHATIMGPH_1<img src="extra.png">WECHATIMGPH_10</body>');

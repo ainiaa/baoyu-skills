@@ -28,6 +28,12 @@ globalThis.taskSpace = async id => {
         assert.match(html, /Content-Security-Policy/);
         assert.doesNotMatch(html, /<iframe|<script|http-equiv="refresh"/i);
         if (process.env.FIXTURE_RASTER) assert.match(html, /data:image\\/png;base64/);
+        if (process.env.FIXTURE_SERIES_IMAGE) {
+          const image = html.match(/<img[^>]+>/)?.[0] ?? '';
+          assert.match(image, /alt="版本图"/);
+          assert.match(image, /border: 1px solid #e2e8f0/);
+          assert.match(image, /border-radius: 8px/);
+        }
         log('preview');
       },
       async cdp(method, args) {
@@ -111,4 +117,15 @@ test('API Markdown preview forwards the active Ego space to Mermaid and then ope
   assert.equal(receipt.placeholderImageCount, 1);
   assert.equal(receipt.preview.pageLabel, 'p2');
   assert.equal(fs.readFileSync(trace, 'utf8'), 'newPage\nmermaid\nclose\nnewPage\npreview\n');
+});
+
+test('Ego renders Markdown image styles in both the converter and API preview', t => {
+  const { root, run } = fixture(t);
+  fs.writeFileSync(path.join(root, 'chart.png'), Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jvosAAAAASUVORK5CYII=', 'base64'));
+  fs.writeFileSync(path.join(root, 'post.md'), '---\nseries: project-docs\n---\n\n# 发布说明\n\n![版本图](chart.png)\n\n正文。');
+  for (const [script, ...flags] of [['md-to-wechat.ts'], ['wechat-api.ts', '--dry-run']]) {
+    const preview = run(script!, ['post.md', '--ego-space', '7', '--preview', ...flags], { FIXTURE_RASTER: '1', FIXTURE_SERIES_IMAGE: '1' });
+    assert.equal(preview.status, 0, preview.stderr);
+    assert.equal(JSON.parse(preview.stdout).preview.pageLabel, 'p2');
+  }
 });

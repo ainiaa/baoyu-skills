@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { parseFrontmatter, replaceMarkdownImagesWithPlaceholders } from './wechat-markdown.ts';
+import { imageElements, restoreMarkdownImages } from './wechat-html-images.ts';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -284,6 +285,50 @@ test('Project Docs and Converge keep distinct heading, callout and command style
   assert.match(converge, /<span class="mac-sign"[^>]+display:\s*flex/);
   assert.match(converge, /https:\/\/example\.test\/install\.sh/);
   assert.doesNotMatch(converge, /#0d9488|#f0fdfa|#92617E/i);
+});
+
+test('a series draft preserves its first chapter and removes only a duplicate leading title', t => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'wx-series-headings-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  for (const [start, first, duplicated] of [
+    ['## 第一章\n\n', '第一章', false],
+    ['# 发布说明\n\n## 第一章\n\n', '第一章', true],
+    ['引言。\n\n## 第一章\n\n', '第一章', false],
+  ] as const) {
+    fs.writeFileSync(path.join(dir, 'post.md'), '---\ntitle: 发布说明\nseries: project-docs\n---\n\n' + start + '段落。\n\n## 第二章\n\n正文。');
+    const result = spawnSync('bun', [path.join(import.meta.dirname, 'md-to-wechat.ts'), 'post.md'], {
+      cwd: dir, encoding: 'utf8', env: { ...process.env, TMPDIR: dir },
+    });
+    assert.equal(result.status, 0, result.stderr);
+    const html = fs.readFileSync(JSON.parse(result.stdout).htmlPath, 'utf8');
+    assert.match(html, /<title>发布说明<\/title>/);
+    assert.deepEqual([...html.matchAll(/<h2[^>]*>([^<]+)<\/h2>/g)].map(match => match[1]), [first, '第二章']);
+    if (duplicated) assert.doesNotMatch(html, /<h1[^>]*>发布说明<\/h1>/);
+  }
+});
+
+test('restoring Markdown images preserves the named series styles and alternative text', t => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'wx-series-image-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  fs.writeFileSync(path.join(dir, 'chart.png'), Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jvosAAAAASUVORK5CYII=', 'base64'));
+  fs.writeFileSync(path.join(dir, 'post.md'), '# 发布说明\n\n![版本图 "示例"](chart.png)\n\n正文。');
+  const run = (series: string) => {
+    const result = spawnSync('bun', [path.join(import.meta.dirname, 'md-to-wechat.ts'), 'post.md', '--series', series], {
+      cwd: dir, encoding: 'utf8', env: { ...process.env, TMPDIR: dir },
+    });
+    assert.equal(result.status, 0, result.stderr);
+    const receipt = JSON.parse(result.stdout);
+    const html = fs.readFileSync(receipt.htmlPath, 'utf8');
+    assert.match(html, />WECHATIMGPH_1<\/p>/);
+    const [image] = imageElements(restoreMarkdownImages(html, receipt.contentImages));
+    assert.ok(image, 'The renderer did not restore the image');
+    const attrs = Object.fromEntries(image.attrs.map(({ name, value }) => [name, value]));
+    assert.equal(attrs.alt, '版本图 "示例"');
+    return attrs.style ?? '';
+  };
+  assert.match(run('project-docs'), /border:\s*1px solid #e2e8f0/);
+  assert.match(run('project-docs'), /border-radius:\s*8px/);
+  assert.doesNotMatch(run('converge'), /border-radius|#e2e8f0/);
 });
 
 test('same HTML draft produces matching browser, API preview and submitted metadata', async t => {
