@@ -4,14 +4,11 @@ import { existsSync, openSync, closeSync } from "node:fs";
 import path from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 
-export function cacheKey(prompt: string, aspect: string, refs: string[]): string {
-  const h = createHash("sha256");
-  h.update(prompt);
-  h.update("|");
-  h.update(aspect);
-  h.update("|");
-  for (const r of [...refs].sort()) h.update(r);
-  return h.digest("hex").slice(0, 16);
+export async function cacheKey(prompt: string, aspect: string, refs: string[]): Promise<string> {
+  const referenceHashes = await Promise.all(refs.map(async ref =>
+    createHash("sha256").update(await readFile(ref)).digest("hex"),
+  ));
+  return createHash("sha256").update(JSON.stringify([prompt, aspect, referenceHashes])).digest("hex");
 }
 
 export async function lookupCache(cacheDir: string, key: string): Promise<string | null> {

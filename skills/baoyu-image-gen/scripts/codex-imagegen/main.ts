@@ -208,7 +208,7 @@ async function generate(opts: CliOptions, log: JsonLogger): Promise<GenerateResu
 
   // Cache lookup
   if (opts.cacheDir) {
-    const key = cacheKey(prompt, opts.aspect, opts.refImages);
+    const key = await cacheKey(prompt, opts.aspect, opts.refImages);
     const cached = await lookupCache(opts.cacheDir, key);
     if (cached) {
       await mkdir(path.dirname(opts.outputPath), { recursive: true });
@@ -248,11 +248,10 @@ async function generate(opts: CliOptions, log: JsonLogger): Promise<GenerateResu
     for (let attempt = 1; attempt <= opts.retries + 1; attempt++) {
       lastAttempt = attempt;
       try {
+        const key = opts.cacheDir ? await cacheKey(prompt, opts.aspect, opts.refImages) : null;
         const result = await attemptGenerate(opts, instruction, attempt, log);
 
-        // write to cache
-        if (opts.cacheDir) {
-          const key = cacheKey(prompt, opts.aspect, opts.refImages);
+        if (opts.cacheDir && key && key === await cacheKey(prompt, opts.aspect, opts.refImages).catch(() => null)) {
           await storeCache(opts.cacheDir, key, opts.outputPath);
           await log.info("cache.stored", { key });
         }
