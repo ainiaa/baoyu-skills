@@ -137,6 +137,32 @@ test('Markdown conversion preserves body text after a leading horizontal rule', 
   assert.match(body, /末段也应当保留。/);
 });
 
+test('an explicit article title also overrides the rendered HTML title', t => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'wx-render-title-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const configDir = path.join(dir, '.baoyu-skills', 'wechat-post-editor');
+  fs.mkdirSync(configDir, { recursive: true });
+  fs.writeFileSync(path.join(configDir, 'EXTEND.md'), 'default_publish_method: api\n');
+  const title = '审核: A & B';
+  const inputs = [
+    ['md-to-wechat.ts', '---\ntitle: 原标题\n---\n\n# 正文标题\n\n正文。\n'],
+    ['wechat-api.ts', '# 正文标题\n\n正文。\n', '--dry-run', '--direct'],
+  ];
+
+  for (const [script, source, ...flags] of inputs) {
+    fs.writeFileSync(path.join(dir, 'article.md'), source);
+    const result = spawnSync('bun', [path.join(import.meta.dirname, script), 'article.md', '--title', title, ...flags], {
+      cwd: dir, encoding: 'utf8', env: { ...process.env, TMPDIR: dir },
+    });
+    assert.equal(result.status, 0, result.stderr);
+    const article = JSON.parse(result.stdout);
+    const html = fs.readFileSync(article.htmlPath, 'utf8');
+    assert.equal(article.title, title);
+    assert.match(html, /<title>审核: A &amp; B<\/title>/, script);
+    assert.match(html, /正文。/);
+  }
+});
+
 test('same HTML draft produces matching browser, API preview and submitted metadata', async t => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'wx-route-comparison-'));
   const cwd = process.cwd();

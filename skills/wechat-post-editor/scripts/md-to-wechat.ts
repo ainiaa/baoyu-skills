@@ -84,7 +84,7 @@ export async function convertMarkdown(
     mermaidProcessedBody,
     "WECHATIMGPH_",
   );
-  const rewrittenMarkdown = `${serializeArticleFrontmatter(frontmatter)}${rewrittenBody}`;
+  const rewrittenMarkdown = `${serializeArticleFrontmatter({ ...frontmatter, title })}${rewrittenBody}`;
 
   const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), "wechat-article-images-"));
   const htmlPath = path.join(tempDir, "temp-article.html");
@@ -95,7 +95,6 @@ export async function convertMarkdown(
 
   const { html } = await renderMarkdownDocument(rewrittenMarkdown, {
     citeStatus,
-    defaultTitle: title,
     keepTitle: false,
     primaryColor: resolveColorToken(options?.color),
     theme: options?.theme,
