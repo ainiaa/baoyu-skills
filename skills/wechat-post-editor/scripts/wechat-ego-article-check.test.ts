@@ -149,6 +149,14 @@ test('the ordinary article route checks a fresh draft-box editor and the actual 
   assert.deepEqual(b.actions, ['dashboard', 'draft-box', 'open-edit-card', 'read-editor', 'open-preview-card', 'width:320', 'width:390', 'width:1024', 'restore']);
 });
 
+test('an incidental inline wrapper does not shift the style comparison onto another paragraph', async () => {
+  const expected = { ...final, html: '<p>开头</p><p>正文 <span style="font-weight:700">重点</span></p>' };
+  const wrapped = { ...expected, html: expected.html.replace('开头', '<span hidden>隐藏备注</span><span>开头</span>') };
+  const changed = { ...wrapped, html: wrapped.html.replace('font-weight:700', 'font-weight:400') };
+  await runEgoArticleCheck(browser({ editor: expected, rendered: wrapped }).task, config, 'after-save', expected);
+  await assert.rejects(runEgoArticleCheck(browser({ editor: expected, rendered: changed }).task, config, 'after-save', expected), /font-weight/);
+});
+
 test('the saved preview rejects changes to approved typography, table colors and reference display', async () => {
   const html = '<h2 style="text-align:left;color:rgb(18, 57, 71);border-left-width:4px;border-left-style:solid;border-left-color:#0d9488">小标题</h2>'
     + '<p style="font-size:16px">正文</p><table><tr><th style="background-color:rgb(238, 244, 243)">表头</th></tr></table>'

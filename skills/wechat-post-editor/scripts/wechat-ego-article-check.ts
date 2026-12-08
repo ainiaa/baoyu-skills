@@ -218,11 +218,32 @@ const previewStyleDifferences = String.raw`function previewStyleDifferences(html
   const collect = root => Array.from(root.querySelectorAll(tags))
     .filter(el => el.textContent?.trim() || el.matches('img,hr,table,th,td') || !!el.querySelector('img,hr,table'))
     .filter(el => !el.matches('img.ProseMirror-separator') || ['src', 'data-src', 'data-original'].some(name => el.getAttribute(name)));
+  const inlineRanges = root => {
+    const ranges = new WeakMap();
+    let offset = 0;
+    function visit(node) {
+      if (node.nodeType === 3) {
+        offset += node.textContent.replace(/\s+/g, '').length;
+        return;
+      }
+      if (node.nodeType === 1 && node.matches('script,style,template,[hidden]')) return;
+      const start = offset;
+      for (const child of node.childNodes) visit(child);
+      if (node.nodeType === 1 && offset > start && node.matches('span,code,i,em,strong')) {
+        ranges.set(node, node.localName + ':' + start + ':' + offset);
+      }
+    }
+    visit(root);
+    return ranges;
+  };
+  const approvedRanges = inlineRanges(approved.content);
+  const previewRanges = inlineRanges(preview);
   const displayed = new Map();
   for (const item of collect(preview)) {
-    const nodes = displayed.get(item.localName) ?? [];
+    const key = previewRanges.get(item) ?? item.localName;
+    const nodes = displayed.get(key) ?? [];
     nodes.push(item);
-    displayed.set(item.localName, nodes);
+    displayed.set(key, nodes);
   }
 
   let colorContext;
@@ -300,7 +321,9 @@ const previewStyleDifferences = String.raw`function previewStyleDifferences(html
     const tag = element.localName;
     const index = positions.get(tag) ?? 0;
     positions.set(tag, index + 1);
-    const shown = displayed.get(tag)?.[index];
+    const range = approvedRanges.get(element);
+    const candidates = range ? (displayed.get(range) ?? []) : (displayed.get(tag)?.slice(index, index + 1) ?? []);
+    const shown = candidates[0];
     if (element.matches(contentTags) && !hidden(element, node => node.style) && (!shown || hidden(shown, styleOf))) {
       differences.push(tag + ' ' + (index + 1) + ' not visible');
       continue;
@@ -314,10 +337,14 @@ const previewStyleDifferences = String.raw`function previewStyleDifferences(html
       differences.push(tag + ' ' + (index + 1) + ' missing');
       continue;
     }
-    const actual = styleOf(shown);
-    const typed = shown.computedStyleMap?.();
-    for (const [property, value] of rules) {
-      if (!same(property, value, shown, actual, typed)) differences.push(tag + ' ' + (index + 1) + ' ' + property);
+    const mismatches = candidates.map(candidate => {
+      const actual = styleOf(candidate);
+      const typed = candidate.computedStyleMap?.();
+      return rules.filter(([property, value]) => !same(property, value, candidate, actual, typed));
+    });
+    const closest = mismatches.reduce((best, current) => current.length < best.length ? current : best);
+    for (const [property] of closest) {
+      differences.push(tag + ' ' + (index + 1) + ' ' + property);
     }
   }
   return differences;

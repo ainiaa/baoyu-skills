@@ -47,8 +47,9 @@ export function htmlMetadata(html: string, companion: Record<string, string> = {
   const meta = (name: string) => headElements.find(el => el.tagName === 'meta' &&
     el.attrs.some(attr => attr.name === 'name' && attr.value.toLowerCase() === name))
     ?.attrs.find(attr => attr.name === 'content')?.value.trim() ?? '';
-  const heading = headElements.find(el => el.tagName === 'title') ?? elements.find(el => el.tagName === 'h1');
-  const paragraph = elements.find(el => el.tagName === 'p');
+  const articleElements = elementsIn(parseFragment(articleHtmlBody(html)));
+  const heading = headElements.find(el => el.tagName === 'title') ?? articleElements.find(el => el.tagName === 'h1');
+  const paragraph = articleElements.find(el => el.tagName === 'p');
   const firstParagraph = paragraph ? text(paragraph).trim() : '';
   const fallbackSummary = firstParagraph.length > 120 ? firstParagraph.slice(0, 117) + '...' : firstParagraph;
   return {

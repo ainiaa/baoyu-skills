@@ -1,3 +1,4 @@
+import { htmlMetadata } from "./wechat-html-images.ts";
 import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import os from 'node:os';
@@ -135,4 +136,12 @@ test('new API drafts require every body image and gallery material', async t => 
   assert.deepEqual(drafts.at(-1)!.image_info!.image_list,
     ['good.png', 'extra.png', 'good.png'].map(image_media_id => ({ image_media_id })));
 
+});
+
+
+test("an HTML fallback summary only reads the article fragment", () => {
+  const body = "这才是正文第一段，介绍我们的公众号写作和发布流程。";
+  const html = '<title>文章标题</title><aside><p>这是网页导航公告，与公众号文章内容没有关系。</p></aside><div id="output"><p>' + body + '</p></div>';
+  assert.equal(htmlMetadata(html).fallbackSummary, body);
+  assert.equal(htmlMetadata('<h1>网页横幅</h1><div id="output"><h1>正文标题</h1><p>正文</p></div>').title, '正文标题');
 });
