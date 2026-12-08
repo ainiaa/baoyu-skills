@@ -31,6 +31,8 @@ npx skills add ainiaa/baoyu-skills --skill wechat-post-editor
 
 配置和升级说明见 [维护指南](./FORK.md)。
 
+[wechat-post-editor v0.1.3](https://github.com/ainiaa/baoyu-skills/releases/tag/wechat-post-editor-v0.1.3) 提供独立 ZIP 包。文章默认检查行文表达和全文排版，保存后用 Ego 从草稿箱重开，核对文章和两项声明。Markdown 稿件可从[四套系列风格](./skills/wechat-post-editor/references/article-quality.md#series-templates)中选择。
+
 ### 安装宝玉上游技能集
 
 ```bash

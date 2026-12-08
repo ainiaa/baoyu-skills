@@ -1,7 +1,7 @@
 ---
 name: wechat-post-editor
 description: Creates and edits WeChat Official Account (微信公众号) drafts using Ego by default. Supports articles, image-text posts (贴图), existing drafts and eligible API routes. Use for 微信公众号, 公众号草稿, or posting an article or gallery to a WeChat Official Account.
-version: 0.1.2
+version: 0.1.3
 metadata:
   openclaw:
     homepage: https://github.com/ainiaa/baoyu-skills

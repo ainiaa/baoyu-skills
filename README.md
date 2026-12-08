@@ -21,6 +21,8 @@ npx skills add ainiaa/baoyu-skills --skill wechat-post-editor
 
 See the [fork guide](./FORK.md) for setup and migration.
 
+[wechat-post-editor v0.1.3](https://github.com/ainiaa/baoyu-skills/releases/tag/wechat-post-editor-v0.1.3) includes the standalone ZIP. The default article workflow reviews the writing and full layout, then reopens the saved draft with Ego to verify the article and its declarations. Markdown drafts can select one of four series styles in the [article review guide](./skills/wechat-post-editor/references/article-quality.md#series-templates).
+
 ### Install Baoyu’s Upstream Collection
 
 ```bash
