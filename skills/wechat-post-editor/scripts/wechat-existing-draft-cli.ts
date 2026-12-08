@@ -1,11 +1,11 @@
 import fs from 'node:fs/promises';
-import { spawnSync } from 'node:child_process';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { CdpConnection } from './cdp.ts';
 import { appendExistingDraft, draftLinkHtml, validateDraftLinks, writeBackup, type DraftLink, type DraftSnapshot } from './wechat-existing-draft.ts';
 import { createExistingDraftAdapter, type SettingSelectors } from './wechat-existing-editor.ts';
 import type { EgoDraftOptions } from './wechat-existing-ego.ts';
+import { runEgoProgram } from './wechat-ego-run.ts';
 
 type Target = { targetId: string; type: string; url: string };
 export function selectDraftTarget(targets: Target[], id: string): string {
@@ -63,21 +63,11 @@ async function runEgoCommand(args: string[]): Promise<void> {
     links = validateDraftLinks(data);
   }
 
-  const entry = fileURLToPath(new URL('./wechat-existing-ego.ts', import.meta.url));
-  const build = spawnSync('bun', ['build', entry, '--target=node', '--format=esm'], { encoding: 'utf8', timeout: 10_000 });
-  if (build.status !== 0 || !build.stdout) throw new Error('Could not build the local Ego command with Bun');
-  const request = JSON.stringify({ ...config, selectors: config.selectors ?? {}, submit, links, backupPath });
-  const input = `const egoDraftRequest = JSON.parse(${JSON.stringify(request)});\n${build.stdout}`;
-  const runtime = spawnSync('ego-browser', ['nodejs'], { input, encoding: 'utf8', timeout: 90_000 });
-  const error = runtime.error as NodeJS.ErrnoException | undefined;
-  if (error?.code === 'ENOENT') throw new Error('ego-browser is unavailable on PATH');
-  if (error?.code === 'ETIMEDOUT') throw new Error('Ego command timed out; inspect the original draft before retrying');
-  const prefix = 'WECHAT_EGO_RESULT ';
-  const lines = (runtime.stdout ?? '').split(/\r?\n/).filter(line => line.startsWith(prefix));
-  if (lines.length !== 1) throw new Error('Ego did not return an editor result; check the runtime and task Space');
-  const result = JSON.parse(lines[0]!.slice(prefix.length));
-  if (result.status === 'stopped' && typeof result.message === 'string') throw new Error(result.message);
-  if (runtime.status !== 0 || result.status !== (submit ? 'verified' : 'inspected') || (submit && result.id !== config.id) || !Array.isArray(result.missing)) {
+  const request = { ...config, selectors: config.selectors ?? {}, submit, links, backupPath };
+  const result = runEgoProgram<{ status: string; id?: string; preview?: string; missing?: unknown }>(
+    new URL('./wechat-existing-ego.ts', import.meta.url), 'egoDraftRequest', request, 'WECHAT_EGO_RESULT ',
+  );
+  if (!result || result.status !== (submit ? 'verified' : 'inspected') || (submit && (result.id !== config.id || result.preview !== 'pending')) || !Array.isArray(result.missing)) {
     throw new Error('Ego returned an unexpected result');
   }
   console.log(JSON.stringify(result));

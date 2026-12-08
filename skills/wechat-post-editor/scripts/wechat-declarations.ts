@@ -78,6 +78,8 @@ const dom = String.raw`
   const original = !visible(originalRoot) ? null : declared
     ? visible(declared) ? true : visible(undeclared) ? false : null
     : originalInput ? !!originalInput.checked : null;
+  const typeSummary = (declared || originalRoot)?.querySelector('.js_type_explicit');
+  const originalType = original === true ? (visible(typeSummary) ? norm(typeSummary.textContent) || null : null) : undefined;
   const authorSummary = declared && visible(declared) ? declared.querySelector('.js_author_explicit') : null;
   const displayedAuthor = authorSummary && visible(authorSummary)
     ? (authorSummary.textContent || '').replace(/^\s*[·•]?\s*作者\s*[:：]\s*/, '').trim() || undefined
@@ -87,6 +89,8 @@ const dom = String.raw`
   const source = !visible(sourceRoot) ? undefined : selected && visible(selected) && selected.textContent.trim() ? norm(selected.textContent) : null;
   const originalDialog = Array.from(document.querySelectorAll('#js_original_edit_box, .original_dialog'))
     .map(el => el.closest('.weui-desktop-dialog') || el).find(visible);
+  const originalRadios = () => Array.from(originalDialog?.querySelectorAll('input.js_original_type_radio, input[type=radio][value="-1"]') || [])
+    .filter(radio => visible(radio.closest('label') || radio));
   const sourceDialog = Array.from(document.querySelectorAll('.claim-source-dialog, .claim-source-con'))
     .map(el => el.closest('.weui-desktop-dialog') || el).find(visible);
   const text = el => Array.from(el.childNodes).map(n => n.nodeType === 3 ? n.textContent : n.nodeType === 1 && visible(n) && !n.matches('i, svg, input, button') ? text(n) : '').join('').trim();
@@ -114,12 +118,15 @@ async function run<T>(session: ChromeSession, action: string, options: Declarati
     expression: `(() => { ${dom}
       const options = ${JSON.stringify(options)};
       switch (${JSON.stringify(action)}) {
-        case 'read': return { original, originalAuthor: displayedAuthor, contentSource: source, collection, ready: document.readyState === 'complete', originalDialogOpen: !!originalDialog, sourceDialogOpen: !!sourceDialog, collectionDialogOpen: !!collectionDialog };
+        case 'read': return { original, originalType, originalAuthor: displayedAuthor, contentSource: source, collection, ready: document.readyState === 'complete', originalDialogOpen: !!originalDialog, sourceDialogOpen: !!sourceDialog, collectionDialogOpen: !!collectionDialog };
         case 'open-original':
           click(unique(originalRoot?.querySelectorAll('.js_edit_ori') || [], 'Original declaration'));
           return;
         case 'prepare-original': {
           if (!visible(originalDialog)) throw new Error('Original declaration dialog is not visible');
+          const choices = originalRadios().filter(radio => radio.value === (options.original ? '0' : '-1'));
+          if (choices.length !== 1) throw new Error('Requested original declaration type is missing or ambiguous');
+          const radio = choices[0];
           const author = Array.from(originalDialog.querySelectorAll('input.js_author')).find(visible);
           if (author && options.original) {
             if (!options.author && !author.value.trim()) throw new Error('Original author is required; pass --author or configure default_author');
@@ -132,14 +139,7 @@ async function run<T>(session: ChromeSession, action: string, options: Declarati
           } else if (options.original && options.author && originalAuthor() !== options.author) {
             throw new Error('Original author is read-only or unavailable and differs from the requested author');
           }
-          const radios = Array.from(originalDialog.querySelectorAll('input.js_original_type_radio, input[type=radio][value="-1"]'));
-          if (radios.length) {
-            const radio = radios.find(r => r.value === (options.original ? '0' : '-1'));
-            if (!radio) throw new Error('Requested original declaration type is unavailable');
-            if (!radio.checked) click(unique([radio.closest('label') || radio], 'Original type'));
-          } else if (!options.original) {
-            throw new Error('Non-original choice is unavailable in the original dialog');
-          }
+          if (!radio.checked) click(radio.closest('label') || radio);
           const agreementLabel = Array.from(originalDialog.querySelectorAll('label')).filter(visible).find(l => l.textContent.includes('原创声明及相关功能使用协议'));
           const agreement = originalDialog.querySelector('#js_copyright_agree') || agreementLabel?.querySelector('input[type=checkbox]');
           if (options.original && agreement && !agreement.checked) {
@@ -149,6 +149,10 @@ async function run<T>(session: ChromeSession, action: string, options: Declarati
           return;
         }
         case 'confirm-original': confirm(originalDialog, ['确定', '声明原创']); return;
+        case 'read-text-original': {
+          const selected = originalRadios().filter(radio => radio.checked);
+          return selected.length === 1 && selected[0].value === '0';
+        }
         case 'read-original-author': return originalAuthor();
         case 'cancel-original': confirm(originalDialog, ['取消']); return;
         case 'open-source': click(unique(sourceRoot?.querySelectorAll('.js_claim_source_desc') || [], 'Content source')); return;
@@ -187,7 +191,7 @@ async function run<T>(session: ChromeSession, action: string, options: Declarati
 }
 
 const wait = (ms: number) => new Promise<void>(resolve => setTimeout(resolve, ms));
-type State = { original: boolean | null; originalAuthor?: string; contentSource: string | null | undefined; collection?: string | null; ready?: boolean; originalDialogOpen?: boolean; sourceDialogOpen?: boolean; collectionDialogOpen?: boolean };
+type State = { original: boolean | null; originalType?: string | null; originalAuthor?: string; contentSource: string | null | undefined; collection?: string | null; ready?: boolean; originalDialogOpen?: boolean; sourceDialogOpen?: boolean; collectionDialogOpen?: boolean };
 
 function matches(state: State, options: DeclarationOptions): boolean {
   return (options.original === undefined || (!state.originalDialogOpen && state.original === options.original))
@@ -202,18 +206,21 @@ export async function verifyDeclarations(session: ChromeSession, options: Declar
     try {
       const state = await run<State>(session, 'read', options);
       if (state.ready && matches(state, options)) {
-        if (options.original && options.author) {
-          if (state.originalAuthor !== undefined) {
-            if (state.originalAuthor !== options.author) throw new Error('Draft verification failed: original author does not match the requested author.');
-            return;
-          }
-          await run(session, 'open-original', options);
-          await waitForDialog(session, 'originalDialogOpen', options, sleep);
-          try {
-            const author = await run<string | undefined>(session, 'read-original-author', options);
-            if (author !== options.author) throw new Error('Draft verification failed: original author does not match the requested author.');
-          } finally {
-            await run(session, 'cancel-original', options);
+        if (options.original) {
+          const typeError = 'Draft verification failed: text originality could not be verified.';
+          const authorError = 'Draft verification failed: original author does not match the requested author.';
+          if (state.originalType && state.originalType !== '文字原创') throw new Error(typeError);
+          if (options.author && state.originalAuthor !== undefined && state.originalAuthor !== options.author) throw new Error(authorError);
+          const inspectAuthor = options.author && state.originalAuthor === undefined;
+          if (state.originalType === null || inspectAuthor) {
+            await run(session, 'open-original', options);
+            await waitForDialog(session, 'originalDialogOpen', options, sleep);
+            try {
+              if (state.originalType === null && !await run<boolean>(session, 'read-text-original', options)) throw new Error(typeError);
+              if (inspectAuthor && await run<string | undefined>(session, 'read-original-author', options) !== options.author) throw new Error(authorError);
+            } finally {
+              await run(session, 'cancel-original', options);
+            }
           }
         }
         return;
@@ -278,11 +285,14 @@ async function confirmDeclaration(session: ChromeSession, action: string, option
 export async function applyDeclarations(session: ChromeSession, options: DeclarationOptions, sleep = wait): Promise<void> {
   if (options.original === undefined && options.contentSource === undefined && options.collection === undefined) return;
   const state = await run<State>(session, 'read', options);
-  if (options.original !== undefined && (state.original !== options.original || (options.original && options.author && state.originalAuthor !== options.author))) {
+  const checkType = options.original && state.originalType !== undefined && state.originalType !== '文字原创';
+  const checkAuthor = options.original && options.author && state.originalAuthor !== options.author;
+  if (options.original !== undefined && (state.original !== options.original || checkType || checkAuthor)) {
     await run(session, 'open-original', options);
     await waitForDialog(session, 'originalDialogOpen', options, sleep);
-    const author = options.author ? await run<string | undefined>(session, 'read-original-author', options) : undefined;
-    if (state.original === options.original && (!options.author || author === options.author)) {
+    const typeMatches = !checkType || (state.originalType === null && await run<boolean>(session, 'read-text-original', options));
+    const authorMatches = !checkAuthor || await run<string | undefined>(session, 'read-original-author', options) === options.author;
+    if (state.original === options.original && typeMatches && authorMatches) {
       await run(session, 'cancel-original', options);
     } else {
       await run(session, 'prepare-original', options);

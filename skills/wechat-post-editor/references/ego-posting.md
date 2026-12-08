@@ -31,6 +31,7 @@ The JSON reports the Ego page label. Inspect that page using Ego. Mermaid render
 
 ## Save and verify
 
-- For a preview request, leave the prepared editor open. For a draft request, click the verified **save draft** control once. Use the observed save result and draft ID to reopen the same draft, then check the title, body, images, links and applicable settings. Keep the editor available in Ego for the user. Never click Publish when the request is to save a draft.
+- For an article preview before the first write, use the rendered local artifact in Ego. For an article draft request, confirm the expected article and settings, then follow [the saved-article checks](article-quality.md#check-what-was-actually-saved). Reopen the saved article from 「草稿箱」 by ID and check its actual WeChat preview in Ego. Keep the editor available for review.
+- For a 贴图 draft, click the verified draft-save control once. Use the save result and draft ID to reopen it in Ego and check the text, image order and settings. Save requests end in the draft box.
 - A save timeout or missing draft ID means the result is unknown. Inspect the same account's draft box before another write. Continue the same draft if it exists.
 - If Ego cannot finish, preserve the current editor and use the [method rules](../SKILL.md#step-2-select-publishing-method-and-configure). Existing drafts follow [their own read-back workflow](article-posting.md#update-part-of-an-existing-draft).

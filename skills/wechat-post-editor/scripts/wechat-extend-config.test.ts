@@ -7,10 +7,12 @@ import process from "node:process";
 import test, { type TestContext } from "node:test";
 
 import {
+  browserAccountName,
   loadCredentials,
   loadWechatExtendConfig,
   resolveAccount,
 } from "./wechat-extend-config.ts";
+import { resolveDeclarations } from './wechat-declarations.ts';
 
 test('rejects an explicit unknown account instead of taking the global profile', () => {
   const config = {
@@ -48,6 +50,31 @@ test('declaration defaults load and account false overrides global true', async 
   assert.equal(config.default_original, true);
   assert.equal(resolveAccount(config, 'work').default_original, false);
   assert.equal(resolveAccount(config, 'work').default_content_source, '个人观点仅供参考');
+});
+
+test('the named Ego account resolves text originality and personal opinion defaults with a per-article override', async t => {
+  const root = await makeTempDir('wechat-ego-account-defaults-');
+  t.after(() => fs.rm(root, { recursive: true, force: true }));
+  useCwd(t, root);
+  await writeExtendFile(root, `default_publish_method: ego
+accounts:
+  - name: Jeff在魔都
+    alias: jeff
+    default: true
+    default_original: true
+    default_content_source: 个人观点，仅供参考
+  - name: Other
+    alias: other
+`);
+  const config = loadWechatExtendConfig();
+  const account = resolveAccount(config);
+  assert.equal(browserAccountName(config, account), 'Jeff在魔都');
+  assert.equal(account.default_publish_method, 'ego');
+  assert.deepEqual(resolveDeclarations({}, {}, account), { original: true, contentSource: '个人观点仅供参考' });
+  assert.deepEqual(resolveDeclarations({}, { original: false, content_source: '内容由AI生成' }, account), {
+    original: false, contentSource: '内容由AI生成',
+  });
+  assert.deepEqual(resolveDeclarations({}, {}, resolveAccount(config, 'other')), { original: undefined, contentSource: undefined });
 });
 
 test('invalid declaration defaults are rejected', async (t) => {

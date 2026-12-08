@@ -673,6 +673,10 @@ Save and verify WeChat Official Account drafts. In this fork, you can also appen
 /wechat-post-editor 文章 --html article.html
 ```
 
+**Updating an existing article** requires confirming the current draft and the final revision before editing. After saving, Ego reopens the target article from the draft box and checks the saved body, tables, images, reference formatting, and both declarations. The workflow also checks the article's WeChat preview and its position in a multi-article draft. See the [draft verification steps](./skills/wechat-post-editor/references/article-quality.md#check-what-was-actually-saved).
+
+For accounts authorized to use `文字原创` (text originality) and `个人观点，仅供参考` (personal opinion for reference), set `default_original: true` and `default_content_source: 个人观点，仅供参考` in that account's `EXTEND.md` settings.
+
 **Publishing Methods**:
 
 | Method | Speed | Requirements |

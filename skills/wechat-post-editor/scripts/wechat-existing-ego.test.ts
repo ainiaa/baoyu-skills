@@ -17,12 +17,17 @@ const options: EgoDraftOptions = {
   submit: true,
 };
 
-function browser({ stripLinks = false, loseSave = false, caretAtEnd = true, redirectOnSave = false, staleReopens = 0 } = {}) {
+function browser({ stripLinks = false, loseSave = false, caretAtEnd = true, redirectOnSave = false, staleReopens = 0, cardIds = ['123'], popup = true, expanded = false } = {}) {
   let saved = '<p>原稿</p>';
   let pending: string | undefined;
   const url = 'https://mp.weixin.qq.com/cgi-bin/appmsg?action=edit&appmsgid=123';
   const actions: string[] = [];
-  function makePage(body: string) {
+  let listOpen = false;
+  function completeSave() {
+    if (pending && staleReopens-- <= 0) { saved = pending; pending = undefined; }
+    return saved;
+  }
+  function makePage(body: string, label = 'p1', id = '123') {
     const { document } = parseHTML(`<html><body><span id="account">目标公众号</span>
       <div class="title-editor__input"><div class="ProseMirror" contenteditable="true">目标文章</div></div>
       <textarea id="title" hidden>stale title</textarea><input id="author" value="Author"><textarea id="js_description">摘要</textarea>
@@ -32,16 +37,18 @@ function browser({ stripLinks = false, loseSave = false, caretAtEnd = true, redi
       <div id="js_submit"><button>保存为草稿</button></div>
     </body></html>`);
     const editor = document.querySelector('.rich_media_content .ProseMirror')!;
-    let focused = false, end = false, currentUrl = url;
+    let focused = false, end = false, currentUrl = url.replace('appmsgid=123', 'appmsgid=' + id);
     const page = {
+      label,
       async url() { return currentUrl; },
       async goto(target: string) {
         assert.equal(target, url);
         actions.push('reopen');
-        if (pending && staleReopens-- <= 0) { saved = pending; pending = undefined; }
-        editor.innerHTML = saved;
+        editor.innerHTML = completeSave();
       },
       async waitForSelector() {},
+      async hover() {},
+      async close() {},
       async click(selector: string) {
         if (selector === '#js_submit button, button#js_submit') {
           actions.push('save');
@@ -55,7 +62,8 @@ function browser({ stripLinks = false, loseSave = false, caretAtEnd = true, redi
       async evaluate(expression: string) {
         const window = { getSelection: () => ({ isCollapsed: true, focusNode: editor, focusOffset: end ? editor.childNodes.length : 0 }) };
         Object.defineProperty(document, 'activeElement', { configurable: true, value: focused ? editor : document.body });
-        return structuredClone(vm.runInNewContext(expression, { document, window, location: { href: url }, URL, getComputedStyle: () => ({ display: 'block', visibility: 'visible' }) }));
+        const href = url.replace('appmsgid=123', 'appmsgid=' + id);
+        return structuredClone(vm.runInNewContext(expression, { document, window, location: { href }, URL, getComputedStyle: () => ({ display: 'block', visibility: 'visible' }) }));
       },
       keyboard: {
         async press() { end = caretAtEnd; },
@@ -68,7 +76,58 @@ function browser({ stripLinks = false, loseSave = false, caretAtEnd = true, redi
     return { page, document };
   }
   const main = makePage(saved);
-  const task = { page: (label: string) => { assert.equal(label, 'p1'); return main.page; }, async newPage() { return makePage(saved).page; } };
+  let opened: typeof main.page | undefined;
+  let sequence = 2;
+  const pages = new Map<string, typeof main.page>();
+  const task = {
+    page(label: string) {
+      if (label === 'p1') return main.page;
+      assert.ok(pages.has(label));
+      return pages.get(label)!;
+    },
+    async newPage() {
+      const fallback = makePage(saved, 'p2').page;
+      const { document } = parseHTML(`<html><body>${cardIds.map((_id,index) => '<div class="weui-desktop-card__inner"><a class="weui-desktop-publish__cover__title">目标文章</a><span>更新于 11:0' + index + '</span></div>').join('')}<div class="weui-desktop-card__inner"><a class="weui-desktop-publish__cover__title">相关旧稿</a></div></body></html>`);
+      let menuOpen = expanded;
+      return {
+        ...fallback,
+        async goto(destination: string) {
+          if (destination === url) return fallback.goto(destination);
+          assert.equal(destination, 'https://mp.weixin.qq.com/');
+          listOpen = false;
+          opened = undefined;
+          menuOpen = expanded;
+          actions.push('dashboard');
+        },
+        async waitForSelector(selector: string) {
+          if (selector.includes('草稿箱') && !menuOpen) throw new Error('Draft box link is hidden');
+          if (selector.includes('weui-desktop-card__inner') && !selector.includes(' >> nth=0')) throw new Error('Waiting on a non-unique card selector');
+        },
+        async click(selector: string) {
+          if (selector.includes('内容管理')) { assert.ok(!menuOpen); menuOpen = true; actions.push('content-menu'); return; }
+          if (selector.includes('草稿箱')) { assert.ok(menuOpen); listOpen = true; actions.push('draft-box'); return; }
+          assert.ok(listOpen);
+          assert.match(selector, /xpath=.*目标文章.*编辑/);
+          actions.push('edit-from-card');
+          const ordinal = Number(/\)\[(\d+)\]\/\/div/.exec(selector)?.[1] ?? '1');
+          const id = cardIds[ordinal - 1];
+          assert.ok(id);
+          const label = 'p' + ++sequence;
+          opened = makePage(completeSave(), label, id).page;
+          pages.set(label, opened);
+          if (cardIds.length > 1) actions.push('candidate:' + id);
+          return popup ? { popups: [{ label }] } : undefined;
+        },
+        async hover() { assert.ok(listOpen); },
+        async evaluate(expression: string) {
+          if (opened && !popup) return opened.evaluate(expression);
+          if (listOpen) return vm.runInNewContext(expression, { document });
+          return fallback.evaluate(expression);
+        },
+        async close() {},
+      };
+    },
+  };
   return { task, actions, document: main.document, get saved() { return saved; } };
 }
 
@@ -90,6 +149,7 @@ test('Ego CLI executes a self-contained read-only program in a simulated runtime
     await writeFile(config, JSON.stringify({ ...options, submit: true, links: [] }));
     const mock = path.join(dir, 'mock-runtime.mjs');
     await writeFile(mock, `import { readFileSync, writeFileSync } from 'node:fs';
+console.log = (...fields) => console.error(...fields);
 const code = readFileSync(0, 'utf8');
 writeFileSync(process.env.WECHAT_EGO_TEST_STDIN, code);
 globalThis.taskSpace = async id => {
@@ -113,17 +173,20 @@ await import('data:text/javascript;base64,' + Buffer.from(code).toString('base64
   } finally { await rm(dir, { recursive: true, force: true }); }
 });
 
-test('Ego rereads the verified editor URL even if save redirects to the draft list', async () => {
+const listActions = ['dashboard', 'content-menu', 'draft-box', 'edit-from-card'];
+
+test('Ego reopens the card from the draft box even if save redirects the editor tab', async () => {
   const b = browser({ redirectOnSave: true });
-  assert.equal((await runEgoDraft(b.task, options, async () => {})).status, 'verified');
-  assert.deepEqual(b.actions, ['focus', 'paste', 'save', 'reopen']);
+  const result = await runEgoDraft(b.task, options, async () => {});
+  assert.deepEqual(result, { status: 'verified', missing: [], id: '123', preview: 'pending' });
+  assert.deepEqual(b.actions, ['focus', 'paste', 'save', ...listActions]);
 });
 
 test('Ego retries an unchanged read-back after a delayed save without clicking again', async () => {
   const b = browser({ staleReopens: 2 });
   const result = await runEgoDraft(b.task, options, async () => {}, async () => {});
   assert.equal(result.status, 'verified');
-  assert.deepEqual(b.actions, ['focus', 'paste', 'save', 'reopen', 'reopen', 'reopen']);
+  assert.deepEqual(b.actions, ['focus', 'paste', 'save', ...listActions, ...listActions, ...listActions]);
 });
 
 test('Ego backs up before native paste and verifies the same draft in a new page', async () => {
@@ -134,8 +197,29 @@ test('Ego backs up before native paste and verifies the same draft in a new page
     assert.equal(snapshot.body, '原稿');
   });
   assert.equal(result.status, 'verified');
-  assert.deepEqual(b.actions, ['focus', 'paste', 'save', 'reopen']);
+  assert.deepEqual(b.actions, ['focus', 'paste', 'save', ...listActions]);
   assert.match(b.saved, /Earlier &amp; more/);
+});
+
+test('Ego verifies duplicate titles by opening the candidates read-only and retaining the requested ID', async () => {
+  const duplicate = browser({ cardIds: ['456', '123'] });
+  assert.equal((await runEgoDraft(duplicate.task, options, async () => {})).status, 'verified');
+  assert.deepEqual(duplicate.actions.filter(action => action.startsWith('candidate:')), ['candidate:456', 'candidate:123']);
+  assert.equal(duplicate.actions.filter(action => action === 'save').length, 1);
+});
+
+test('Ego rejects duplicate matches or a different reopened ID without resaving', async () => {
+  const duplicate = browser({ cardIds: ['123', '123'] });
+  await assert.rejects(runEgoDraft(duplicate.task, options, async () => {}), /exactly one matching draft ID/i);
+  const wrong = browser({ cardIds: ['456'] });
+  await assert.rejects(runEgoDraft(wrong.task, options, async () => {}), /draft identity mismatch/i);
+  assert.equal(wrong.actions.filter(action => action === 'save').length, 1);
+});
+
+test('Ego accepts a draft card that opens the editor in the draft-box tab', async () => {
+  const b = browser({ popup: false, expanded: true });
+  assert.equal((await runEgoDraft(b.task, options, async () => {})).status, 'verified');
+  assert.deepEqual(b.actions, ['focus', 'paste', 'save', 'dashboard', 'draft-box', 'edit-from-card']);
 });
 
 test('Ego refuses wrong account, missing evidence or wrong caret before writing', async () => {
