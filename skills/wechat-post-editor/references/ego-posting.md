@@ -20,7 +20,7 @@ Resolve title, text and one to nine images before opening the composer. Preserve
 
 ## Visual preview in Ego
 
-Set `WECHAT_EGO_SPACE` to the active TaskSpace ID printed by Ego. Review the complete layout for every new article or body edit, including edits limited to one paragraph. The converter replaces image placeholders with local images in the preview. For HTML input, relative local images resolve from the original file. Remote resources and page scripts are disabled in the preview; verify such assets separately in the editor when required.
+Set `WECHAT_EGO_SPACE` to the active TaskSpace ID printed by Ego. Review the complete layout for every new article or body edit, including edits limited to one paragraph. The local preview uses the resolved article title and the same article fragment used for the write. Put formatting that must travel with an HTML article in the fragment's inline styles. The converter replaces image placeholders with local images in the preview. For HTML input, relative local images resolve from the original file. Remote resources and page scripts are disabled in the preview; verify such assets separately in the editor when required.
 
 ```sh
 ${BUN_X} {baseDir}/scripts/md-to-wechat.ts /absolute/article.md --preview --ego-space "$WECHAT_EGO_SPACE"

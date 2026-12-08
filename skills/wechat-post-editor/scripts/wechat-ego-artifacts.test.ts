@@ -34,6 +34,11 @@ globalThis.taskSpace = async id => {
           assert.match(image, /border: 1px solid #e2e8f0/);
           assert.match(image, /border-radius: 8px/);
         }
+        if (process.env.FIXTURE_EDITOR_FRAGMENT) {
+          assert.ok(html.includes('<title>确认标题 &amp; &lt;版本&gt;</title>'), html);
+          assert.ok(html.includes('<p style="font-size:17px">正文原有排版</p>'), html);
+          assert.doesNotMatch(html, /网页原标题|网页导航|网页页脚|font-size:42px|id="output"/);
+        }
         log('preview');
       },
       async cdp(method, args) {
@@ -125,6 +130,21 @@ test('article previews can render with the account declaration defaults that blo
     assert.equal(fs.readFileSync(trace, 'utf8'), 'newPage\npreview\n');
     fs.unlinkSync(trace);
   }
+});
+
+test('an HTML preview uses the resolved title and the same article fragment as the write', t => {
+  const { root, run, trace } = fixture(t);
+  const body = '<p style="font-size:17px">正文原有排版</p>';
+  fs.writeFileSync(path.join(root, 'post.html'), `<!doctype html><html><head><title>网页原标题</title><style>p{font-size:42px}</style></head>
+    <body><nav>网页导航</nav><div id="output">${body}</div><footer>网页页脚</footer></body></html>`);
+  const title = '确认标题 & <版本>';
+  const preview = run('wechat-api.ts', ['post.html', '--title', title, '--direct', '--ego-space', '7', '--dry-run', '--preview'],
+    { FIXTURE_EDITOR_FRAGMENT: '1' });
+  assert.equal(preview.status, 0, preview.stderr);
+  const receipt = JSON.parse(preview.stdout);
+  assert.equal(receipt.title, title);
+  assert.equal(receipt.contentLength, body.length);
+  assert.equal(fs.readFileSync(trace, 'utf8'), 'newPage\npreview\n');
 });
 
 test('API Markdown preview forwards the active Ego space to Mermaid and then opens one layout tab', t => {

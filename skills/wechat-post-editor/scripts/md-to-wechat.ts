@@ -3,7 +3,7 @@ import { serializeArticleFrontmatter } from './wechat-yaml.ts';
 import { openEgoPreview, parseEgoSpaceId, renderMermaidInEgo } from './wechat-ego-artifacts.ts';
 import { browserOptionValue, loadWechatExtendConfig } from './wechat-extend-config.ts';
 import { loadSeriesStyle, renderSeriesHtml } from './wechat-series-style.ts';
-import type { ArticleImage } from './wechat-html-images.ts';
+import { articleHtmlBody, type ArticleImage } from './wechat-html-images.ts';
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -227,7 +227,12 @@ async function main(): Promise<void> {
 
   if (preview && !egoSpaceId) throw new Error('--preview requires --ego-space <id>');
   const result = await convertMarkdown(markdownPath, { title, series, theme, color, citeStatus, renderMermaidWithChrome, egoSpaceId });
-  const layout = preview ? await openEgoPreview(egoSpaceId, result.htmlPath, result.contentImages, markdownPath) : undefined;
+  const layout = preview ? await openEgoPreview(egoSpaceId, {
+    bodyHtml: articleHtmlBody(fs.readFileSync(result.htmlPath, 'utf8')).trim(),
+    title: result.title,
+    images: result.contentImages,
+    sourcePath: markdownPath,
+  }) : undefined;
   console.log(JSON.stringify({ ...result, preview: layout }, null, 2));
 }
 

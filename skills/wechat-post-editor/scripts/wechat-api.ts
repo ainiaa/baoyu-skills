@@ -893,7 +893,7 @@ export async function runWechatApi(argv: string[], deps = existingDraftDependenc
   if (!author && resolved.default_author) author = resolved.default_author;
 
   if (args.dryRun) {
-    const preview = args.preview ? await openEgoPreview(args.egoSpaceId, htmlPath, contentImages, filePath) : undefined;
+    const preview = args.preview ? await openEgoPreview(args.egoSpaceId, { bodyHtml: htmlContent, title, images: contentImages, sourcePath: filePath }) : undefined;
     console.log(JSON.stringify({
       method,
       articleType: args.articleType,
