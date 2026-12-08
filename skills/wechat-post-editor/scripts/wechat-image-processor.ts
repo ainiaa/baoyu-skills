@@ -1,7 +1,7 @@
 import fs from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { Jimp, JimpMime } from "jimp";
+import { Jimp, JimpMime, type JimpInstance } from "jimp";
 import decodeWebp, { init as initWebpDecode } from "@jsquash/webp/decode.js";
 
 export interface WechatUploadAsset {
@@ -87,14 +87,6 @@ export function detectImageFormatFromBuffer(buffer: Buffer): { contentType: stri
 
 let webpDecoderReady: Promise<void> | undefined;
 
-interface JimpImage {
-  bitmap: InstanceType<typeof Jimp>["bitmap"];
-  clone(): JimpImage;
-  resize(options: { w: number }): unknown;
-  getBuffer(mime: "image/png"): Promise<Buffer>;
-  getBuffer(mime: "image/jpeg", options: { quality: number }): Promise<Buffer>;
-}
-
 function normalizeMimeType(contentType: string): string {
   return contentType.split(";")[0]!.trim().toLowerCase();
 }
@@ -154,7 +146,7 @@ export async function decodeWebpImage(buffer: Buffer) {
   });
 }
 
-async function loadImageForProcessing(asset: WechatUploadAsset): Promise<JimpImage> {
+async function loadImageForProcessing(asset: WechatUploadAsset): Promise<JimpInstance> {
   const fileExt = ensureFileExt(asset);
   const normalizedMimeType = normalizeMimeType(asset.contentType);
 
@@ -169,7 +161,7 @@ async function loadImageForProcessing(asset: WechatUploadAsset): Promise<JimpIma
   return Jimp.read(asset.buffer);
 }
 
-function imageHasTransparency(image: JimpImage): boolean {
+function imageHasTransparency(image: JimpInstance): boolean {
   const { data } = image.bitmap;
   for (let i = 3; i < data.length; i += 4) {
     if (data[i] !== 255) {
@@ -191,7 +183,7 @@ function buildCandidateWidths(width: number): number[] {
   return [...candidates].sort((a, b) => b - a);
 }
 
-function resizeToWidth(image: JimpImage, width: number): JimpImage {
+function resizeToWidth(image: JimpInstance, width: number): JimpInstance {
   const cloned = image.clone();
   if (width < image.bitmap.width) {
     cloned.resize({ w: width });
@@ -199,7 +191,7 @@ function resizeToWidth(image: JimpImage, width: number): JimpImage {
   return cloned;
 }
 
-function flattenOnWhite(image: JimpImage): JimpImage {
+function flattenOnWhite(image: JimpInstance): JimpInstance {
   const flattened = new Jimp({
     width: image.bitmap.width,
     height: image.bitmap.height,
@@ -209,11 +201,11 @@ function flattenOnWhite(image: JimpImage): JimpImage {
   return flattened;
 }
 
-async function encodePng(image: JimpImage): Promise<Buffer> {
+async function encodePng(image: JimpInstance): Promise<Buffer> {
   return image.getBuffer(JimpMime.png);
 }
 
-async function encodeJpeg(image: JimpImage, quality: number): Promise<Buffer> {
+async function encodeJpeg(image: JimpInstance, quality: number): Promise<Buffer> {
   const jpegSource = imageHasTransparency(image) ? flattenOnWhite(image) : image;
   return jpegSource.getBuffer(JimpMime.jpeg, { quality });
 }

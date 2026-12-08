@@ -95,6 +95,48 @@ test('frontmatter delimiters tolerate trailing whitespace and reject unclosed me
   for (const body of ['---\nBody','---\nBody\n---\nMore']) assert.equal(parseFrontmatter(body).body, body);
 });
 
+test('Markdown conversion preserves literal metadata and rich formatting in every theme', t => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'wx-render-metadata-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  fs.writeFileSync(path.join(dir, 'article.md'), [
+    '---', 'title: "研发: 周报"', 'author: "示例 # 作者"', 'summary: |-',
+    '  摘要第一行', '  摘要第二行', 'original: true', 'content_source: 个人观点，仅供参考', '---',
+    '# 正文标题', '', '第一段与[参考链接](https://example.test/ref)。', '',
+    '| 项目 | 进度 |', '| --- | --- |', '| 测试 | 通过 |',
+  ].join('\n'));
+  for (const theme of ['default', 'grace', 'simple', 'modern']) {
+    const result = spawnSync('bun', [path.join(import.meta.dirname, 'md-to-wechat.ts'), 'article.md', '--theme', theme], {
+      cwd: dir, encoding: 'utf8', env: { ...process.env, TMPDIR: dir },
+    });
+    assert.equal(result.status, 0, result.stderr);
+    const article = JSON.parse(result.stdout);
+    const html = fs.readFileSync(article.htmlPath, 'utf8');
+    assert.equal(article.title, '研发: 周报');
+    assert.equal(article.author, '示例 # 作者');
+    assert.equal(article.summary, '摘要第一行 摘要第二行');
+    assert.match(html, /<title>研发: 周报<\/title>/);
+    assert.match(html, /<meta name="author" content="示例 # 作者"/);
+    assert.match(html, /<meta name="description" content="摘要第一行\n摘要第二行"/);
+    assert.match(html, /<table[\s>]/);
+    assert.match(html, /https:\/\/example\.test\/ref/);
+    assert.doesNotMatch(result.stderr, /Error parsing front-matter/);
+  }
+});
+
+test('Markdown conversion preserves body text after a leading horizontal rule', t => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'wx-render-rule-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  fs.writeFileSync(path.join(dir, 'article.md'), '---\n\n第一段应当保留。\n\n---\n\n末段也应当保留。\n');
+  const result = spawnSync('bun', [path.join(import.meta.dirname, 'md-to-wechat.ts'), 'article.md'], {
+    cwd: dir, encoding: 'utf8', env: { ...process.env, TMPDIR: dir },
+  });
+  assert.equal(result.status, 0, result.stderr);
+  const html = fs.readFileSync(JSON.parse(result.stdout).htmlPath, 'utf8');
+  const body = html.slice(html.indexOf('<body'));
+  assert.match(body, /第一段应当保留。/);
+  assert.match(body, /末段也应当保留。/);
+});
+
 test('same HTML draft produces matching browser, API preview and submitted metadata', async t => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'wx-route-comparison-'));
   const cwd = process.cwd();

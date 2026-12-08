@@ -1,4 +1,5 @@
 import { parseFrontmatter, replaceMarkdownImagesWithPlaceholders } from './wechat-markdown.ts';
+import { serializeArticleFrontmatter } from './wechat-yaml.ts';
 import { openEgoPreview, parseEgoSpaceId, renderMermaidInEgo } from './wechat-ego-artifacts.ts';
 import fs from "node:fs";
 import os from "node:os";
@@ -9,13 +10,11 @@ import {
   cleanSummaryText,
   extractSummaryFromBody,
   extractTitleFromMarkdown,
-  preprocessMermaidInMarkdown,
-  renderMarkdownDocument,
-  resolveColorToken,
-  resolveContentImages,
-  serializeFrontmatter,
   stripWrappingQuotes,
-} from "baoyu-md";
+} from "baoyu-md/src/content.ts";
+import { renderMarkdownDocument, resolveColorToken } from "baoyu-md/src/document.ts";
+import { resolveContentImages } from "baoyu-md/src/images.ts";
+import { preprocessMermaidInMarkdown } from "baoyu-md/src/mermaid-preprocess.ts";
 
 interface ImageInfo {
   placeholder: string;
@@ -85,7 +84,7 @@ export async function convertMarkdown(
     mermaidProcessedBody,
     "WECHATIMGPH_",
   );
-  const rewrittenMarkdown = `${serializeFrontmatter(frontmatter)}${rewrittenBody}`;
+  const rewrittenMarkdown = `${serializeArticleFrontmatter(frontmatter)}${rewrittenBody}`;
 
   const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), "wechat-article-images-"));
   const htmlPath = path.join(tempDir, "temp-article.html");
