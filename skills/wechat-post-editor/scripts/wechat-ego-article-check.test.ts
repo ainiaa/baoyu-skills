@@ -234,6 +234,30 @@ test('a watermarked preview image can use another CDN path only with the same We
   await assert.rejects(runEgoArticleCheck(browser({ editor, rendered: changed }).task, config, 'after-save', editor), /预览.*配图/);
 });
 
+test('the actual preview checks each image and link against its position in the article', async t => {
+  const url = 'https://mmbiz.qpic.cn/mmbiz_png/step-screenshot/0';
+  const image = `<img src="${url}">`;
+  const figure = `<figure>${image}</figure>`;
+  const text = '<p>第一步</p>';
+  const second = '<p>第二步</p>';
+  const caption = '<p>第一步配图</p>';
+  const editor = { ...final, html: `${text}${figure}${caption}${second}` };
+  const wrapped = { ...editor, html: `${text}\n<p><img data-src="${url.replace('/0', '/640')}"></p>\n${caption}${second}` };
+  const moved = { ...editor, html: `${text}${caption}${second}${figure}` };
+  const link = '<a href="https://mp.weixin.qq.com/s/article">往期文章</a>';
+  const references = { ...final, html: `<p>第一条 ${link}</p><p>第二条 往期文章</p>` };
+  const movedLink = { ...references, html: `<p>第一条 往期文章</p><p>第二条 ${link}</p>` };
+
+  for (const [kind, approved, valid, invalid] of [['image', editor, wrapped, moved], ['link', references, references, movedLink]] as const) {
+    await t.test(kind, async () => {
+      const good = browser({ editor: approved, rendered: valid });
+      assert.equal((await runEgoArticleCheck(good.task, config, 'after-save', approved)).stage, 'after-save');
+      const bad = browser({ editor: approved, rendered: invalid });
+      await assert.rejects(runEgoArticleCheck(bad.task, config, 'after-save', approved), /预览.*配图或引用链接/);
+    });
+  }
+});
+
 test('the ordinary article route refuses the wrong draft, similarly titled old preview, wrong site, and broken layout', async () => {
   const wrongDraft = browser({ editor: { ...final, draftId: '456' } });
   await assert.rejects(runEgoArticleCheck(wrongDraft.task, config, 'after-save', final), /草稿 ID/);

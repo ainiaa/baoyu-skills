@@ -154,13 +154,19 @@ export function assertSameApprovedArticle(approved: Article, effective: Article,
 
 function previewContent(html: string) {
   const tables: unknown[] = [];
-  const images: { context: string; source: string; id?: string }[] = [];
-  const links: { text: string; href: string }[] = [];
+  const images: { offset: number; context: string; source: string; id?: string }[] = [];
+  const links: { offset: number; text: string; href: string }[] = [];
   const structure: unknown[] = [];
+  // WeChat can rewrap an element or insert whitespace without moving it through the article text.
+  let textOffset = 0;
   function visit(node: Node, enclosing: string[] = []): string {
-    if ('value' in node) return node.value;
+    if ('value' in node) {
+      textOffset += node.value.replace(/\s+/g, '').length;
+      return node.value;
+    }
     if (!('tagName' in node) || ['script', 'style', 'template'].includes(node.tagName) || node.attrs.some(a => a.name === 'hidden')) return '';
     const attrs = new Map(node.attrs.map(a => [a.name, a.value]));
+    const offset = textOffset;
     if (node.tagName === 'br') return '\n';
     if (node.tagName === 'img') {
       if (isEditorImageSeparator(attrs)) return '';
@@ -172,13 +178,13 @@ function previewContent(html: string) {
         const url = new URL(raw, 'https://mp.weixin.qq.com');
         source = nativeSource ?? url.href;
       } catch { /* Preserve unrecognized source for exact comparison. */ }
-      images.push({ context: enclosing.join('/'), source, id: nativeSource && fileId && /^[1-9]\d*$/.test(fileId) ? fileId : undefined });
+      images.push({ offset, context: enclosing.join('/'), source, id: nativeSource && fileId && /^[1-9]\d*$/.test(fileId) ? fileId : undefined });
     }
     const context = ['blockquote', 'ul', 'ol', 'li', 'table'].includes(node.tagName) ? [...enclosing, node.tagName] : enclosing;
     const content = node.childNodes.map(child => visit(child, context)).join('');
     const text = normalizeText(content);
     const href = attrs.get('href');
-    if (node.tagName === 'a' && href && text) links.push({ text, href });
+    if (node.tagName === 'a' && href && text) links.push({ offset, text, href });
     if (['table', 'tr', 'td', 'th'].includes(node.tagName)) tables.push([node.tagName, attrs.get('rowspan') ?? '1', attrs.get('colspan') ?? '1', text]);
     const heading = /^h[1-6]$/.test(node.tagName);
     if (text && (['p', 'li', 'blockquote'].includes(node.tagName) || heading)) {
@@ -295,7 +301,7 @@ function samePreviewLinks(wanted: ReturnType<typeof previewContent>['links'], ob
   let index = 0;
   for (const link of wanted) {
     const current = observed[index];
-    if (current?.text === link.text) {
+    if (current?.text === link.text && current.offset === link.offset) {
       index++;
       if (current.href === link.href) continue;
       try { if (samePublishedLink(link.href, new URL(current.href))) continue; }
@@ -317,7 +323,8 @@ function samePreviewBody(expected: string, rendered: string): boolean {
   return isDeepStrictEqual(expectedContent, renderedContent) && wanted.length === observed.length &&
     wanted.every((image, index) => {
       const current = observed[index]!;
-      return image.context === current.context && (image.id && current.id ? image.id === current.id : image.source === current.source);
+      return image.offset === current.offset && image.context === current.context &&
+        (image.id && current.id ? image.id === current.id : image.source === current.source);
     }) && samePreviewLinks(wantedLinks, observedLinks);
 }
 
