@@ -28,6 +28,7 @@ export function parseFrontmatter(content: string) {
     if (typeof value === 'string') frontmatter[key] = stripWrappingQuotes(value);
     else if (value != null && ['sourceUrl', 'contentSourceUrl', 'content_source_url'].includes(key)) throw new Error('Invalid source URL field: ' + key);
     else if (['original', 'content_source', 'collection'].includes(key)) throw new Error('Invalid declaration field: ' + key);
+    else if (key === 'series') throw new Error('Invalid series field: expected a series name');
   }
   return { frontmatter, body: remainder.slice(closing.index + closing[0].length) };
 }

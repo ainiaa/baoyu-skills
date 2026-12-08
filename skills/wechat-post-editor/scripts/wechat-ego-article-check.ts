@@ -15,8 +15,8 @@ import { runEgoProgram } from './wechat-ego-run.ts';
 type GroupEntry = { index: number; title: string };
 type Article = { draftId: string; articleIndex?: number; account: string; title: string; originality: string; creationSource: string; html: string; group?: GroupEntry[] };
 type NativeUrl = { from: string; to: string; imageFileId?: string };
-type Options = { spaceId: number; pageLabel: string; accountSelector: string; originalTitle: string; articleIndexSelector?: string; articleEntrySelector?: string; originalCardTitle?: string; savedCardTitle?: string; accountAlias?: string; declarationOverride?: { originality?: string; creationSource?: string }; nativeUrls?: NativeUrl[] };
-type Stage = 'before-edit' | 'before-save' | 'after-save';
+type Options = { spaceId: number; pageLabel: string; accountSelector: string; originalTitle?: string; articleIndexSelector?: string; articleEntrySelector?: string; originalCardTitle?: string; savedCardTitle?: string; accountAlias?: string; declarationOverride?: { originality?: string; creationSource?: string }; nativeUrls?: NativeUrl[] };
+type Stage = 'before-edit' | 'before-save' | 'after-save' | 'after-create';
 type Receipt = { stage: Stage; pageLabel: string; previewPage?: string; widths?: number[]; original?: Article };
 type PreviewPage = EgoDraftPage & {
   cdp(method: string, params: Record<string, unknown>): Promise<unknown>;
@@ -192,6 +192,90 @@ function previewContent(html: string) {
 }
 
 const previewSnapshot = `(() => ({ title: document.querySelector('#activity-name')?.textContent.trim(), html: document.querySelector('#js_content')?.innerHTML }))()`;
+
+// Evaluated in the WeChat preview. The approved markup stays in an inert template.
+const previewStyleDifferences = String.raw`function previewStyleDifferences(html) {
+  const approved = document.createElement('template');
+  approved.innerHTML = html;
+  const preview = document.querySelector('#js_content');
+  const tags = 'section,h1,h2,h3,h4,h5,h6,p,li,blockquote,figcaption,table,th,td,pre,i';
+  const properties = ['text-align', 'font-size', 'line-height', 'font-weight', 'color', 'background-color', 'table-layout', 'display'];
+  const collect = root => Array.from(root.querySelectorAll(tags))
+    .filter(el => el.textContent?.trim() || el.matches('table,th,td'));
+  const displayed = new Map();
+  for (const item of collect(preview)) {
+    const nodes = displayed.get(item.localName) ?? [];
+    nodes.push(item);
+    displayed.set(item.localName, nodes);
+  }
+
+  let colorContext;
+  const canonicalColor = value => {
+    let normalized = value.replace(/\s/g, '').toLowerCase();
+    if (normalized === 'transparent') return 'rgba(0,0,0,0)';
+    if (/^[a-z]+$/.test(normalized) && globalThis.CSS?.supports('color', normalized)) {
+      colorContext ??= document.createElement('canvas').getContext('2d');
+      if (colorContext) {
+        colorContext.fillStyle = normalized;
+        normalized = colorContext.fillStyle.replace(/\s/g, '').toLowerCase();
+      }
+    }
+    if (/^#[0-9a-f]{3}(?:[0-9a-f]{3})?$/.test(normalized)) {
+      const digits = normalized.length === 4 ? normalized.slice(1).replace(/(.)/g, '$1$1') : normalized.slice(1);
+      return 'rgb(' + digits.match(/../g).map(part => parseInt(part, 16)).join(',') + ')';
+    }
+    return normalized;
+  };
+  const aligned = (value, direction) => {
+    if (value === 'start') return direction === 'rtl' ? 'right' : 'left';
+    if (value === 'end') return direction === 'rtl' ? 'left' : 'right';
+    return value;
+  };
+  const weight = value => value === 'bold' ? '700' : value === 'normal' ? '400' : value;
+  const dimension = (value, fontSize) => {
+    if (/^\d+(?:\.\d+)?px$/.test(value)) return parseFloat(value);
+    if (fontSize !== undefined && /^\d+(?:\.\d+)?$/.test(value)) return Number(value) * fontSize;
+    return undefined;
+  };
+  const same = (property, wanted, actual) => {
+    const value = actual.getPropertyValue(property) || '';
+    if (property === 'text-align') return aligned(wanted, actual.direction) === aligned(value, actual.direction);
+    if (property === 'font-weight') return weight(wanted) === weight(value);
+    if (property.endsWith('color')) return canonicalColor(wanted) === canonicalColor(value);
+    if (property === 'line-height' || property === 'font-size') {
+      const fontSize = property === 'line-height' ? dimension(actual.getPropertyValue('font-size')) : undefined;
+      const expectedSize = dimension(wanted, fontSize);
+      const currentSize = dimension(value, fontSize);
+      return expectedSize === undefined || (currentSize !== undefined && Math.abs(expectedSize - currentSize) < 0.3);
+    }
+    return wanted === value;
+  };
+
+  const positions = new Map();
+  const differences = [];
+  for (const element of collect(approved.content)) {
+    const tag = element.localName;
+    const index = positions.get(tag) ?? 0;
+    positions.set(tag, index + 1);
+    const rules = properties.flatMap(property => {
+      if (property === 'display' && tag !== 'i') return [];
+      const value = (element.style.getPropertyValue(property) || '').trim();
+      return value && !/^(?:inherit|initial|unset|revert|currentcolor|bolder|lighter|match-parent|var\()/i.test(value) ? [[property, value]] : [];
+    });
+    if (!rules.length) continue;
+    const shown = displayed.get(tag)?.[index];
+    if (!shown) {
+      differences.push(tag + ' ' + (index + 1) + ' missing');
+      continue;
+    }
+    const actual = getComputedStyle(shown);
+    for (const [property, value] of rules) {
+      if (!same(property, value, actual)) differences.push(tag + ' ' + (index + 1) + ' ' + property);
+    }
+  }
+  return differences;
+}`;
+
 const previewLayout = `(() => {
   const body = document.querySelector('#js_content');
   const bounds = body.getBoundingClientRect();
@@ -256,6 +340,9 @@ async function checkPreview(page: PreviewPage, expected: Article): Promise<numbe
       if (layout.images.length) layout = await measure();
       if (layout.images.length) throw new Error(`${width}px 预览有配图未加载或不可见`);
       if (layout.overflow.length) throw new Error(`${width}px 预览出现裁切或横向溢出 ${layout.overflow.join(', ')}`);
+      const differences = await page.evaluate(`(${previewStyleDifferences})(${JSON.stringify(expected.html)})`) as string[];
+      if (!Array.isArray(differences)) throw new Error('无法核对微信预览样式');
+      if (differences.length) throw new Error(`${width}px 微信预览样式与确认稿不一致 ${differences.slice(0, 5).join(', ')}`);
     }
   } finally {
     await page.cdp('Emulation.clearDeviceMetricsOverride', {});
@@ -270,8 +357,9 @@ export async function runEgoArticleCheck(task: EgoDraftTask, options: Options, s
     verifyArticleUpdate(expected, await readArticle(page, options), original);
     return { stage, pageLabel: page.label };
   }
-  const title = stage === 'before-edit' ? options.originalCardTitle ?? options.originalTitle : options.savedCardTitle ?? expected.title;
-  const articleTitle = stage === 'before-edit' ? options.originalTitle : expected.title;
+  if (stage === 'before-edit' && !options.originalTitle) throw new Error('缺少用于核对的原草稿标题');
+  const articleTitle = stage === 'before-edit' ? options.originalTitle! : expected.title;
+  const title = (stage === 'before-edit' ? options.originalCardTitle : options.savedCardTitle) ?? articleTitle;
   const dashboard = await task.newPage();
   const target = { id: expected.draftId, protectedPageLabel: options.pageLabel };
   const reopen = async () => {
@@ -342,14 +430,17 @@ if (typeof egoArticleCheckRequest !== 'undefined') {
 } else if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   try {
     const [stage, configPath, expectedPath, baselinePath] = process.argv.slice(2);
-    if (stage !== 'before-edit' && stage !== 'before-save' && stage !== 'after-save' || !configPath || !expectedPath || !baselinePath || !path.isAbsolute(baselinePath) || process.argv.length !== 6) {
-      throw new Error('用法：wechat-ego-article-check.ts <before-edit|before-save|after-save> <配置.json> <确认成稿.json> <原稿快照绝对路径>');
+    const stages = ['before-edit', 'before-save', 'after-save', 'after-create'] as const;
+    if (!stages.some(value => stage === value) || !configPath || !expectedPath ||
+        (stage === 'after-create' ? process.argv.length !== 5 : !baselinePath || !path.isAbsolute(baselinePath) || process.argv.length !== 6)) {
+      throw new Error('用法：wechat-ego-article-check.ts <before-edit|before-save|after-save> <配置.json> <确认成稿.json> <原稿快照绝对路径>，或 after-create <配置.json> <确认成稿.json>');
     }
     const read = (file: string) => JSON.parse(readFileSync(file, 'utf8'));
     const options = read(configPath) as Options;
-    if (!Number.isSafeInteger(options?.spaceId) || options.spaceId < 1 || !/^p[1-9]\d*$/.test(options.pageLabel) || typeof options.accountSelector !== 'string' || !options.accountSelector.trim() || typeof options.originalTitle !== 'string' || !options.originalTitle.trim()) {
-      throw new Error('缺少有效的 Ego spaceId、pageLabel、accountSelector 或 originalTitle');
+    if (!Number.isSafeInteger(options?.spaceId) || options.spaceId < 1 || !/^p[1-9]\d*$/.test(options.pageLabel) || typeof options.accountSelector !== 'string' || !options.accountSelector.trim()) {
+      throw new Error('缺少有效的 Ego spaceId、pageLabel 或 accountSelector');
     }
+    if (stage !== 'after-create' && (typeof options.originalTitle !== 'string' || !options.originalTitle.trim())) throw new Error('缺少用于核对的 originalTitle');
     const expected = read(expectedPath) as Article;
     assertArticleReview(expected, expected);
     const { browserAccountName, loadWechatExtendConfig, resolveAccount } = await import('./wechat-extend-config.ts');
@@ -369,8 +460,8 @@ if (typeof egoArticleCheckRequest !== 'undefined') {
     ])).digest('hex');
     const previousDigest = createHash('sha256').update(JSON.stringify(expected)).digest('hex');
     let original: Article | undefined;
-    if (stage !== 'before-edit') {
-      const before = read(baselinePath);
+    if (stage === 'before-save' || stage === 'after-save') {
+      const before = read(baselinePath!);
       if (!isDeepStrictEqual(before.target, JSON.parse(JSON.stringify(target))) || before.original?.title !== options.originalTitle || before.spaceId !== options.spaceId) throw new Error('请用相同公众号、草稿、标题和 Ego 空间的原稿快照核对');
       if (before.pageLabel !== options.pageLabel) throw new Error('请使用从草稿箱打开并记录在原稿快照中的编辑页');
       assertSameApprovedArticle(before.approved, expected, options.nativeUrls);
@@ -383,7 +474,7 @@ if (typeof egoArticleCheckRequest !== 'undefined') {
     if (result?.stage !== stage || !/^p[1-9]\d*$/.test(result.pageLabel)) throw new Error('Ego 未返回对应阶段的有效回执');
     if (stage === 'before-edit') {
       if (!result.original) throw new Error('Ego 未返回原稿快照');
-      writeFileSync(baselinePath, JSON.stringify({ target, original: result.original, approved: expected, spaceId: options.spaceId, pageLabel: result.pageLabel }), { mode: 0o600, flag: 'wx' });
+      writeFileSync(baselinePath!, JSON.stringify({ target, original: result.original, approved: expected, spaceId: options.spaceId, pageLabel: result.pageLabel }), { mode: 0o600, flag: 'wx' });
     } else if (stage === 'before-save') {
       writePreparedReceipt(preparedPath, digest, previousDigest);
     } else if (!result.previewPage || !isDeepStrictEqual(result.widths, [320, 390, 1024])) {

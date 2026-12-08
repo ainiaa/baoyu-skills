@@ -21,6 +21,7 @@ const WECHAT_URL = 'https://mp.weixin.qq.com/';
 const BODY_EDITOR_SELECTOR = '.rich_media_content .ProseMirror';
 
 interface ArticleOptions {
+  series?: string;
   accountName?: string;
   title: string;
   content?: string;
@@ -294,11 +295,13 @@ async function parseMarkdownWithPlaceholders(
   color?: string,
   citeStatus: boolean = true,
   renderMermaidWithChrome = false,
+  series?: string,
 ): Promise<{ title: string; author: string; summary: string; htmlPath: string; contentImages: ImageInfo[] }> {
   const __filename = fileURLToPath(import.meta.url);
   const __dirname = path.dirname(__filename);
   const mdToWechatScript = path.join(__dirname, 'md-to-wechat.ts');
   const args = [mdToWechatScript, markdownPath];
+  if (series) args.push('--series', series);
   if (theme) args.push('--theme', theme);
   if (color) args.push('--color', color);
   if (!citeStatus) args.push('--no-cite');
@@ -629,7 +632,7 @@ export async function postArticle(options: ArticleOptions): Promise<void> {
 
   if (markdownFile) {
     console.log(`[wechat] Parsing markdown: ${markdownFile}`);
-    const parsed = await parseMarkdownWithPlaceholders(markdownFile, theme, color, citeStatus, options.renderMermaidWithChrome);
+    const parsed = await parseMarkdownWithPlaceholders(markdownFile, theme, color, citeStatus, options.renderMermaidWithChrome, options.series);
     effectiveTitle = effectiveTitle || parsed.title;
     effectiveAuthor = effectiveAuthor || parsed.author;
     effectiveSummary = effectiveSummary || parsed.summary;
@@ -876,6 +879,7 @@ Options:
   --html <path>      HTML file to paste (alternative to --content)
   --markdown <path>  Markdown file to convert and post (recommended)
   --theme <name>     Theme for markdown (default, grace, simple, modern)
+  --series <name>    Use a named series template for Markdown
   --color <name|hex> Primary color (blue, green, vermilion, etc. or hex)
   --no-cite          Disable bottom citations for ordinary external links in markdown mode
   --render-mermaid-with-chrome  Allow Chrome to render uncached Mermaid diagrams
@@ -917,6 +921,7 @@ async function main(): Promise<void> {
   let content: string | undefined;
   let htmlFile: string | undefined;
   let markdownFile: string | undefined;
+  let series: string | undefined;
   let theme: string | undefined;
   let color: string | undefined;
   let citeStatus = true;
@@ -938,6 +943,11 @@ async function main(): Promise<void> {
     else if (arg === '--content') content = value();
     else if (arg === '--html') htmlFile = value();
     else if (arg === '--markdown') markdownFile = value();
+    else if (arg === '--series') {
+      const name = value();
+      if (series !== undefined && series !== name) throw new Error('Conflicting --series values');
+      series = name;
+    }
     else if (arg === '--theme') theme = value();
     else if (arg === '--color') color = value();
     else if (arg === '--cite') citeStatus = true;
@@ -970,6 +980,7 @@ async function main(): Promise<void> {
 
   profileDir = resolveBrowserProfile(resolved, profileDir);
   if (images.length && (htmlFile || markdownFile)) throw new Error('--image requires plain --content');
+  if (series !== undefined && !markdownFile) throw new Error('--series requires Markdown input');
   if ([content, htmlFile, markdownFile].filter(Boolean).length > 1) throw new Error('Choose one of --content, --html or --markdown');
   const metadata = markdownFile || (htmlFile && /\.html$/i.test(htmlFile) ? htmlFile.replace(/\.html$/i, '.md') : undefined);
   const frontmatter = metadata && fs.existsSync(metadata) ? parseFrontmatter(fs.readFileSync(metadata, 'utf8')).frontmatter : {};
@@ -982,7 +993,7 @@ async function main(): Promise<void> {
   if (!markdownFile && !htmlFile && !title) { console.error('Error: --title is required (or use --markdown/--html)'); process.exit(1); }
   if (!markdownFile && !htmlFile && !content) { console.error('Error: --content, --html, or --markdown is required'); process.exit(1); }
 
-  await postArticle({ accountName: browserAccountName(extConfig, resolved), title: title || '', content, htmlFile, markdownFile, theme, color, citeStatus, renderMermaidWithChrome, author, summary, images, submit, profileDir, cdpPort, ...declarations });
+  await postArticle({ accountName: browserAccountName(extConfig, resolved), title: title || '', content, htmlFile, markdownFile, series, theme, color, citeStatus, renderMermaidWithChrome, author, summary, images, submit, profileDir, cdpPort, ...declarations });
 }
 
 await main().then(() => {

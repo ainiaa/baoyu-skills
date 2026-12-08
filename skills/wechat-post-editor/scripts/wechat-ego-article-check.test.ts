@@ -61,7 +61,10 @@ function groupedBrowser({ wrongDraft = false, wrongEntry = false } = {}) {
   const preview = {
     label: 'p4', async url() { return 'https://mp.weixin.qq.com/s/second'; }, async waitForSelector() {},
     async cdp(_method: string, params: { width?: number }) { width = params.width ?? 0; },
-    async evaluate(source: string) { return source.includes('naturalWidth') ? { width, images: [], overflow: [] } : article; },
+    async evaluate(source: string) {
+      if (source.includes('previewStyleDifferences')) return [];
+      return source.includes('naturalWidth') ? { width, images: [], overflow: [] } : article;
+    },
   };
   const pages = { p1: editor, p3: editor, p4: preview };
   const task = { page: (label: string) => pages[label as keyof typeof pages], newPage: async () => dashboard } as unknown as Parameters<typeof runEgoArticleCheck>[0];
@@ -106,6 +109,14 @@ function browser({ editor = final, rendered = final, initialReadback = editor, o
       actions.push(`width:${width}`);
     },
     async evaluate(code: string) {
+      if (code.includes('previewStyleDifferences')) {
+        const { document } = parseHTML('<html><body><div id="js_content">' + rendered.html + '</div></body></html>');
+        try {
+          return vm.runInNewContext(code, { document, getComputedStyle: (el: HTMLElement) => el.style });
+        } catch (error) {
+          throw new Error(String(error));
+        }
+      }
       if (code.includes('naturalWidth')) {
         return { width: changeWidth ? width : 1600, images: unloaded ? [0] : [], overflow: width === overflowAt ? ['table'] : [] };
       }
@@ -134,6 +145,24 @@ test('the ordinary article route checks a fresh draft-box editor and the actual 
   const result = await runEgoArticleCheck(b.task, config, 'after-save', final);
   assert.equal(result.stage, 'after-save');
   assert.deepEqual(b.actions, ['dashboard', 'draft-box', 'open-edit-card', 'read-editor', 'open-preview-card', 'width:320', 'width:390', 'width:1024', 'restore']);
+});
+
+test('the saved preview rejects changes to approved typography, table colors and reference display', async () => {
+  const html = '<h2 style="text-align:left;color:rgb(18, 57, 71)">小标题</h2>'
+    + '<p style="font-size:16px">正文</p><table><tr><th style="background-color:rgb(238, 244, 243)">表头</th></tr></table>'
+    + '<p>引用 <i style="display:block">https://example.test/ref</i></p>';
+  const article = { ...final, html };
+  const matching = browser({ editor: article, rendered: article });
+  assert.equal((await runEgoArticleCheck(matching.task, config, 'after-save', article)).stage, 'after-save');
+  for (const [from, to, property] of [
+    ['text-align:left', 'text-align:center', 'text-align'],
+    ['font-size:16px', 'font-size:14px', 'font-size'],
+    ['rgb(238, 244, 243)', 'rgb(250, 220, 225)', 'background-color'],
+    ['display:block', 'display:inline', 'display'],
+  ]) {
+    const drift = browser({ editor: article, rendered: { ...article, html: html.replace(from!, to!) } });
+    await assert.rejects(runEgoArticleCheck(drift.task, config, 'after-save', article), new RegExp('样式.*' + property));
+  }
 });
 
 test('the preview follows the card verified by ID and stops if same-title cards reorder', async () => {
@@ -322,7 +351,10 @@ const pages = {
   p4: { label: 'p4', async waitForSelector() {}, async evaluate() { return expected; } },
   p5: { label: 'p5', async url() { return 'https://mp.weixin.qq.com/s/test'; }, async waitForSelector() {},
     async cdp(_method, params) { width = params.width; },
-    async evaluate(code) { return code.includes('naturalWidth') ? { width, images: [], overflow: [] } : expected; } },
+    async evaluate(code) {
+      if (code.includes('previewStyleDifferences')) return [];
+      return code.includes('naturalWidth') ? { width, images: [], overflow: [] } : expected;
+    } },
 };
 globalThis.taskSpace = async () => ({ page: label => pages[label], async newPage() {
   return { label: 'p2', async goto() {}, async waitForSelector() {}, async hover() {}, async evaluate() { return ['目标文章']; }, async click(selector) {
@@ -335,9 +367,15 @@ await import('data:text/javascript;base64,' + Buffer.from(input).toString('base6
 `);
   writeFileSync(path.join(dir, 'ego-browser'), '#!/bin/sh\n[ "$1" = nodejs ] || exit 3\nexec "$WECHAT_CHECK_NODE" "$WECHAT_CHECK_MOCK"\n', { mode: 0o700 });
   const cli = fileURLToPath(new URL('./wechat-ego-article-check.ts', import.meta.url));
-  const run = (stage: string) => spawnSync(process.execPath, ['--import', import.meta.resolve('tsx'), cli, stage, configPath, expected, original], {
+  const run = (stage: string) => spawnSync(process.execPath, ['--import', import.meta.resolve('tsx'), cli, stage, configPath, expected, ...(stage === 'after-create' ? [] : [original])], {
     cwd: dir, encoding: 'utf8', env: { ...process.env, PATH: dir + path.delimiter + process.env.PATH, WECHAT_CHECK_NODE: process.execPath, WECHAT_CHECK_MOCK: mock },
   });
+  writeFileSync(configPath, JSON.stringify({ ...config, originalTitle: undefined }));
+  const created = run('after-create');
+  assert.equal(created.status, 0, created.stderr);
+  assert.deepEqual(JSON.parse(created.stdout), { stage: 'after-create', pageLabel: 'p4', previewPage: 'p5', widths: [320, 390, 1024] });
+  assert.throws(() => statSync(original), { code: 'ENOENT' });
+  writeFileSync(configPath, JSON.stringify(config));
   const start = run('before-edit');
   assert.equal(start.status, 0, start.stderr);
   assert.deepEqual(JSON.parse(start.stdout), { stage: 'before-edit', pageLabel: 'p3' });

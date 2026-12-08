@@ -143,7 +143,7 @@ Load EXTEND.md (see Preferences), including article declarations. If preferences
 
 ### Step 1.5: Series, writing and visuals
 
-For a new article or a requested revision, read [article-quality.md](references/article-quality.md) before syncing. For a series, first find and inspect the actual earlier articles and their saved/rendered styles; a generic theme or a local preview is not evidence of a match. Review the complete final draft for natural expression, factual consistency and unverified claims. By default deliver an illustrated article with a cover and relevant body figures; use tables or diagrams when they clarify the topic. Honor explicit text-only, unchanged-content, no-image, or other user instructions. If a required reference or asset is unavailable, state the gap rather than claiming completion.
+For a new article or a requested revision, read [article-quality.md](references/article-quality.md) before syncing. For a series, inspect the actual earlier articles and their saved/rendered styles, then select that series' [named template](references/article-quality.md#series-templates) for new Markdown drafts. A shared subject or account does not establish a series. When updating an existing draft, preserve the confirmed original styling unless the user requests a restyle. Review the complete final draft for natural expression, factual consistency and unverified claims. By default deliver an illustrated article with a cover and relevant body figures; use tables or diagrams when they clarify the topic. Honor explicit text-only, unchanged-content, no-image, or other user instructions. If a required reference or asset is unavailable, state the gap rather than claiming completion.
 
 For an already-finished article supplied solely for syncing, review and identify problems; make corrections and add figures within the user's authorization, preserving meaning. Do not silently rewrite user-specified wording or invent facts. Do not treat a successful renderer or a checklist as a substitute for reading the article.
 
@@ -174,8 +174,8 @@ The public draft API does not expose originality, creation-source label, or coll
 
 ### Step 3: Resolve Theme/Color and Validate Metadata
 
-1. **Theme**: CLI `--theme` → EXTEND.md `default_theme` → `default` (don't ask if resolved).
-2. **Color**: CLI `--color` → EXTEND.md `default_color` → omit (theme default applies).
+1. **Series template**: for new Markdown articles, use the confirmed series name in `series` frontmatter or `--series`. Use one template per article. Conflicting selections and missing templates stop rendering.
+2. **Theme and color**: for standalone articles, use CLI `--theme` and `--color`, then EXTEND.md `default_theme` and `default_color`, then the built-in defaults. HTML input uses its supplied layout.
 3. **Validate metadata** (frontmatter for markdown, meta tags for HTML):
 
 | Field | Missing → |
