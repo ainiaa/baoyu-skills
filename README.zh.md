@@ -70,7 +70,7 @@ npx skills add jimliu/baoyu-skills
 # 预览将要发布的变更
 ./scripts/sync-clawhub.sh --dry-run
 
-# 发布 ./skills 下所有已变更的 skill
+# 发布已在 SKILL.md 提升版本号的 skill
 ./scripts/sync-clawhub.sh --all
 ```
 

@@ -60,7 +60,7 @@ This repository now supports publishing each `skills/baoyu-*` directory as an in
 # Preview what would be published
 ./scripts/sync-clawhub.sh --dry-run
 
-# Publish all changed skills from ./skills
+# Publish changed skills with a newer version in SKILL.md
 ./scripts/sync-clawhub.sh --all
 ```
 

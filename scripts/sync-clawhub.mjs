@@ -104,15 +104,28 @@ async function main() {
     return;
   }
 
+  const ready = [];
+  const failed = [];
+  for (const candidate of actionable) {
+    if (candidate.status === "update" && compareSemver(candidate.localVersion, candidate.latestVersion) <= 0) {
+      const next = resolveUpdateVersion(candidate, options.bump);
+      console.error(`SKIPPED ${candidate.slug}: bump SKILL.md from ${candidate.localVersion} to ${next} before syncing`);
+      failed.push(candidate.slug);
+    } else {
+      ready.push(candidate);
+    }
+  }
+  if (failed.length > 0) process.exitCode = 1;
+
   console.log("");
   console.log("To sync");
-  for (const candidate of actionable) {
+  for (const candidate of ready) {
     console.log(`- ${formatCandidate(candidate, options.bump)}`);
   }
 
   if (options.dryRun) {
     console.log("");
-    console.log(`Dry run: would upload ${actionable.length} skill(s).`);
+    console.log(`Dry run: would upload ${ready.length} skill(s).`);
     return;
   }
 
@@ -122,13 +135,9 @@ async function main() {
     .filter(Boolean);
 
   let succeeded = 0;
-  const failed = [];
 
-  for (const candidate of actionable) {
-    const version =
-      candidate.status === "new"
-        ? candidate.localVersion
-        : resolveUpdateVersion(candidate, options.bump);
+  for (const candidate of ready) {
+    const version = candidate.localVersion;
 
     console.log(`Publishing ${candidate.slug}@${version}`);
     try {
@@ -153,6 +162,7 @@ async function main() {
   console.log("");
   console.log(`Uploaded ${succeeded}/${actionable.length} skill(s).`);
   if (failed.length > 0) {
+    process.exitCode = 1;
     console.log(`Failed (${failed.length}): ${failed.join(", ")}`);
   }
 }
@@ -232,7 +242,7 @@ Options:
   --root <dir>         Extra skill root (repeatable)
   --all                Accepted for compatibility
   --dry-run            Show what would be uploaded
-  --bump <type>        patch | minor | major
+  --bump <type>        Suggested version bump when SKILL.md needs an update
   --changelog <text>   Changelog for updates
   --tags <tags>        Comma-separated tags
   --concurrency <n>    Registry check concurrency (1-32)
