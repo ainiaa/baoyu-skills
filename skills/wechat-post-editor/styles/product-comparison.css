@@ -1,0 +1,21 @@
+/* 产品横评。白底、深青色左对齐小标题和固定宽度分配的对比表。 */
+body { max-width: 680px; margin: 0 auto; padding: 0 20px; background-color: #fff; }
+#output .container { background-color: #fff; color: #333; font-size: 16px; line-height: 1.9; text-align: left; }
+#output h1, #output h2 { margin: 28px 0 15px; padding: 0; background-color: transparent; color: #123947; font-size: 20px; font-weight: 700; line-height: 1.5; text-align: left; }
+#output h3, #output h4, #output h5, #output h6 { margin: 20px 0 12px; padding: 0; background-color: transparent; color: #123947; font-size: 17px; font-weight: 700; line-height: 1.5; text-align: left; }
+#output p, #output li { margin: 0 0 15px; color: #333; font-size: 16px; line-height: 1.9; overflow-wrap: anywhere; }
+#output ul, #output ol { margin: 0 0 15px; padding-left: 22px; }
+#output hr { margin: 22px 0; border: 0; border-top: 1px solid #dbe4e5; }
+#output blockquote { margin: 14px 0; padding: 10px 14px; border-left: 3px solid #123947; background-color: #eef4f3; color: #333; }
+#output blockquote p { margin: 0; }
+#output figure { margin: 12px 0 18px; }
+#output img { display: block; max-width: 100%; height: auto; margin: 0 auto; }
+#output figcaption { margin: 7px 0 0; color: #4b6066; font-size: 12px; line-height: 1.5; text-align: left; }
+#output a { color: #4b6066; text-decoration: none; overflow-wrap: anywhere; }
+#output table { width: 100%; max-width: 100%; table-layout: fixed; border-collapse: collapse; margin: 0 0 16px; color: #333; }
+#output th, #output td { border: 1px solid #dbe4e5; padding: 5px 3px; font-size: 12px; line-height: 1.55; overflow-wrap: anywhere; word-break: break-word; vertical-align: top; }
+#output th { background-color: #eef4f3; color: #123947; font-weight: 700; }
+#output .footnotes { color: #123947; font-size: 14px; line-height: 1.55; }
+#output .footnotes i { display: block; margin-bottom: 10px; color: #4b6066; font-size: 12px; font-style: normal; line-height: 1.5; overflow-wrap: anywhere; word-break: break-all; }
+#output .footnotes br { display: none; }
+#output pre { max-width: 100%; white-space: pre-wrap; overflow-wrap: anywhere; }

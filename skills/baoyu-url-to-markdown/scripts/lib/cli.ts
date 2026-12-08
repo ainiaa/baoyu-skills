@@ -17,6 +17,8 @@ Options:
   --output <file>       Save output to file
   --format <type>       Output format: markdown | json
   --json                Alias for --format json
+  --allow-remote-markdown-fallback
+                        Allow defuddle.md to receive a public HTTPS page URL
   --adapter <name>      Force an adapter (e.g. x, generic)
   --download-media      Download adapter-reported media into ./imgs and ./videos, then rewrite markdown links
   --media-dir <dir>     Base directory for downloaded media. Defaults to the output directory
@@ -82,6 +84,7 @@ export function parseArgs(argv: string[]): CliOptions {
     format: "markdown",
     headless: false,
     downloadMedia: false,
+    enableRemoteMarkdownFallback: false,
     waitMode: "none",
     interactionTimeoutMs: 600_000,
     interactionPollIntervalMs: 1_500,
@@ -108,6 +111,10 @@ export function parseArgs(argv: string[]): CliOptions {
     }
     if (value === "--json") {
       options.format = "json";
+      continue;
+    }
+    if (value === "--allow-remote-markdown-fallback") {
+      options.enableRemoteMarkdownFallback = true;
       continue;
     }
     if (value === "--download-media") {

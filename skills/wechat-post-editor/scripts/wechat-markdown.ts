@@ -2,7 +2,7 @@ import { unified } from 'unified';
 import remarkParse from 'remark-parse';
 import type { RootContent, Root } from 'mdast';
 import { parseYaml } from './wechat-yaml.ts';
-import { stripWrappingQuotes } from 'baoyu-md/src/content.ts';
+import { extractTitleFromMarkdown, stripWrappingQuotes } from 'baoyu-md/src/content.ts';
 
 import { replaceMarkdownImagesWithPlaceholders as replaceImages } from 'baoyu-md/src/images.ts';
 
@@ -28,8 +28,18 @@ export function parseFrontmatter(content: string) {
     if (typeof value === 'string') frontmatter[key] = stripWrappingQuotes(value);
     else if (value != null && ['sourceUrl', 'contentSourceUrl', 'content_source_url'].includes(key)) throw new Error('Invalid source URL field: ' + key);
     else if (['original', 'content_source', 'collection'].includes(key)) throw new Error('Invalid declaration field: ' + key);
+    else if (key === 'series') throw new Error('Invalid series field: expected a series name');
   }
   return { frontmatter, body: remainder.slice(closing.index + closing[0].length) };
+}
+
+export function removeDuplicateArticleTitle(markdown: string, titles: string[]): string {
+  const first = unified().use(remarkParse).parse(markdown).children[0];
+  if (first?.type !== 'heading' || first.depth > 2 || !first.position) return markdown;
+  const { start, end } = first.position;
+  const heading = extractTitleFromMarkdown(markdown.slice(start.offset, end.offset));
+  if (!heading || !titles.includes(heading)) return markdown;
+  return markdown.slice(0, start.offset) + markdown.slice(end.offset);
 }
 
 export function replaceMarkdownImagesWithPlaceholders(markdown: string, prefix: string) {

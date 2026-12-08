@@ -28,6 +28,17 @@ globalThis.taskSpace = async id => {
         assert.match(html, /Content-Security-Policy/);
         assert.doesNotMatch(html, /<iframe|<script|http-equiv="refresh"/i);
         if (process.env.FIXTURE_RASTER) assert.match(html, /data:image\\/png;base64/);
+        if (process.env.FIXTURE_SERIES_IMAGE) {
+          const image = html.match(/<img[^>]+>/)?.[0] ?? '';
+          assert.match(image, /alt="版本图"/);
+          assert.match(image, /border: 1px solid #e2e8f0/);
+          assert.match(image, /border-radius: 8px/);
+        }
+        if (process.env.FIXTURE_EDITOR_FRAGMENT) {
+          assert.ok(html.includes('<title>确认标题 &amp; &lt;版本&gt;</title>'), html);
+          assert.ok(html.includes('<p style="font-size:17px">正文原有排版</p>'), html);
+          assert.doesNotMatch(html, /网页原标题|网页导航|网页页脚|font-size:42px|id="output"/);
+        }
         log('preview');
       },
       async cdp(method, args) {
@@ -101,6 +112,41 @@ test('API preview opens only when requested and never permits preview mode to su
   assert.equal(fs.readFileSync(trace, 'utf8'), 'newPage\npreview\n');
 });
 
+test('article previews can render with the account declaration defaults that block API saves', t => {
+  const { root, run, trace } = fixture(t);
+  fs.writeFileSync(path.join(root, '.baoyu-skills', 'wechat-post-editor', 'EXTEND.md'),
+    'default_publish_method: ego\ndefault_original: true\ndefault_content_source: 个人观点，仅供参考\n');
+  fs.writeFileSync(path.join(root, 'post.html'), '<title>Fixture</title><p>Body</p>');
+  for (const route of ['--direct', '--remote']) {
+    for (const args of [[], ['--dry-run']]) {
+      const blocked = run('wechat-api.ts', ['post.html', route, ...args]);
+      assert.equal(blocked.status, 1);
+      assert.match(blocked.stderr, /require browser article mode/);
+      assert.equal(fs.existsSync(trace), false);
+    }
+    const preview = run('wechat-api.ts', ['post.html', route, '--ego-space', '7', '--dry-run', '--preview']);
+    assert.equal(preview.status, 0, preview.stderr);
+    assert.equal(JSON.parse(preview.stdout).preview.pageLabel, 'p2');
+    assert.equal(fs.readFileSync(trace, 'utf8'), 'newPage\npreview\n');
+    fs.unlinkSync(trace);
+  }
+});
+
+test('an HTML preview uses the resolved title and the same article fragment as the write', t => {
+  const { root, run, trace } = fixture(t);
+  const body = '<p style="font-size:17px">正文原有排版</p>';
+  fs.writeFileSync(path.join(root, 'post.html'), `<!doctype html><html><head><title>网页原标题</title><style>p{font-size:42px}</style></head>
+    <body><nav>网页导航</nav><div id="output">${body}</div><footer>网页页脚</footer></body></html>`);
+  const title = '确认标题 & <版本>';
+  const preview = run('wechat-api.ts', ['post.html', '--title', title, '--direct', '--ego-space', '7', '--dry-run', '--preview'],
+    { FIXTURE_EDITOR_FRAGMENT: '1' });
+  assert.equal(preview.status, 0, preview.stderr);
+  const receipt = JSON.parse(preview.stdout);
+  assert.equal(receipt.title, title);
+  assert.equal(receipt.contentLength, body.length);
+  assert.equal(fs.readFileSync(trace, 'utf8'), 'newPage\npreview\n');
+});
+
 test('API Markdown preview forwards the active Ego space to Mermaid and then opens one layout tab', t => {
   const { root, run, trace } = fixture(t);
   fs.writeFileSync(path.join(root, 'post.md'), '# Diagram\n\n```mermaid\ngraph TD\nA --> B\n```\n');
@@ -111,4 +157,15 @@ test('API Markdown preview forwards the active Ego space to Mermaid and then ope
   assert.equal(receipt.placeholderImageCount, 1);
   assert.equal(receipt.preview.pageLabel, 'p2');
   assert.equal(fs.readFileSync(trace, 'utf8'), 'newPage\nmermaid\nclose\nnewPage\npreview\n');
+});
+
+test('Ego renders Markdown image styles in both the converter and API preview', t => {
+  const { root, run } = fixture(t);
+  fs.writeFileSync(path.join(root, 'chart.png'), Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jvosAAAAASUVORK5CYII=', 'base64'));
+  fs.writeFileSync(path.join(root, 'post.md'), '---\nseries: project-docs\n---\n\n# 发布说明\n\n![版本图](chart.png)\n\n正文。');
+  for (const [script, ...flags] of [['md-to-wechat.ts'], ['wechat-api.ts', '--dry-run']]) {
+    const preview = run(script!, ['post.md', '--ego-space', '7', '--preview', ...flags], { FIXTURE_RASTER: '1', FIXTURE_SERIES_IMAGE: '1' });
+    assert.equal(preview.status, 0, preview.stderr);
+    assert.equal(JSON.parse(preview.stdout).preview.pageLabel, 'p2');
+  }
 });

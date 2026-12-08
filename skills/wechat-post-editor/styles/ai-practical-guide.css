@@ -1,0 +1,23 @@
+/* AI 实操指南。沿用《AI 照进现实》移动端预览的蓝色强调、左对齐小标题和逐条引用。 */
+body { max-width: 680px; margin: 0 auto; padding: 0 20px; background-color: #fff; }
+#output .container { background-color: #fff; color: #3f3f3f; font-size: 16px; line-height: 1.75; text-align: left; }
+#output h1, #output h2 { margin: 26px 0 20px; padding: 0; background-color: transparent; color: #0f4c81; font-size: 16px; font-weight: 700; line-height: 1.75; text-align: left; }
+#output h3, #output h4, #output h5, #output h6 { margin: 20px 0 12px; padding: 0; background-color: transparent; color: #0f4c81; font-size: 16px; font-weight: 700; line-height: 1.75; text-align: left; }
+#output p, #output li { margin: 0 0 22px; color: #3f3f3f; font-size: 16px; line-height: 1.75; letter-spacing: 0.07em; overflow-wrap: anywhere; }
+#output strong { color: #0f4c81; }
+#output ul, #output ol { margin: 0 0 18px; padding-left: 22px; }
+#output hr { margin: 22px 0; border: 0; border-top: 1px solid #e4e9ef; }
+#output blockquote { margin: 14px 0; padding: 10px 14px; border-left: 3px solid #0f4c81; background-color: #f3f6fa; color: #3f3f3f; }
+#output blockquote p { margin: 0; }
+#output figure { margin: 12px 0 22px; }
+#output img { display: block; max-width: 100%; height: auto; margin: 0 auto; }
+#output figcaption { margin: 8px 0 0; color: #536273; font-size: 13px; line-height: 1.5; text-align: left; }
+#output a { color: #536273; text-decoration: none; overflow-wrap: anywhere; }
+#output table { width: 100%; max-width: 100%; table-layout: fixed; border-collapse: collapse; margin: 0 0 18px; color: #3f3f3f; }
+#output th, #output td { border: 1px solid #dce4ee; padding: 6px 4px; font-size: 13px; line-height: 1.55; overflow-wrap: anywhere; word-break: break-word; vertical-align: top; }
+#output th { background-color: #f3f6fa; color: #0f4c81; font-weight: 700; }
+#output .footnotes { color: #3f3f3f; font-size: 13px; line-height: 1.5; letter-spacing: normal; }
+#output .footnotes code { color: #0f4c81; font-weight: 700; }
+#output .footnotes i { display: block; margin-bottom: 10px; color: #536273; font-size: 12px; font-style: normal; line-height: 1.5; overflow-wrap: anywhere; word-break: break-all; }
+#output .footnotes br { display: none; }
+#output pre { max-width: 100%; white-space: pre-wrap; overflow-wrap: anywhere; }

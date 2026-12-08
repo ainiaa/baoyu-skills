@@ -82,6 +82,19 @@ describe("convertHtmlToMarkdown remote fallback", () => {
     expect(result.conversionMethod).not.toBe("defuddle-api");
   });
 
+  test("keeps private and signed URLs local even with remote fallback enabled", async () => {
+    const calls: string[] = [];
+    globalThis.fetch = Object.assign(async (input: RequestInfo | URL) => {
+      calls.push(String(input));
+      return new Response("# Wrong fallback");
+    }, { preconnect: originalFetch.preconnect }) as typeof fetch;
+    const html = "<!doctype html><html><head><title>Local</title></head><body></body></html>";
+    for (const url of ["https://example.com/article?ticket=fixture", "http://localhost/article", "https://docs.internal/article"]) {
+      await convertHtmlToMarkdown(html, url, { enableRemoteMarkdownFallback: true });
+    }
+    expect(calls).toEqual([]);
+  });
+
   test("uses defuddle.md markdown when local extraction is empty", async () => {
     const fetchCalls: Array<{ input: RequestInfo | URL; init?: RequestInit }> = [];
     globalThis.fetch = Object.assign(

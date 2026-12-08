@@ -1,6 +1,6 @@
 import { parseFrontmatter } from "./wechat-markdown.ts";
 import { serializeOuter, parseFragment, type DefaultTreeAdapterTypes } from 'parse5';
-import { htmlMetadata, articleHtmlBody, savedArticleMarkup, imageElements, restoreMarkdownImages, srcsetCandidates } from './wechat-html-images.ts';
+import { htmlMetadata, articleHtmlBody, savedArticleMarkup, imageElements, restoreMarkdownImages, srcsetCandidates, type ArticleImage as ImageInfo } from './wechat-html-images.ts';
 import fs from "node:fs";
 import path from "node:path";
 import { runBunScript } from "./wechat-bun.ts";
@@ -8,6 +8,7 @@ import { fileURLToPath } from "node:url";
 import { parseArgs as parseOptions } from "node:util";
 import { openEgoPreview, parseEgoSpaceId } from "./wechat-ego-artifacts.ts";
 import {
+  browserOptionValue,
   loadWechatExtendConfig,
   requireAccountAlias,
   resolveAccount,
@@ -51,18 +52,13 @@ interface PublishResponse {
   errmsg?: string;
 }
 
-interface ImageInfo {
-  placeholder: string;
-  localPath: string;
-  originalPath: string;
-}
-
 interface MarkdownRenderResult {
   title: string;
   author: string;
   summary: string;
   htmlPath: string;
   contentImages: ImageInfo[];
+  series?: string;
 }
 
 type ArticleType = "news" | "newspic";
@@ -394,30 +390,28 @@ export async function publishToDraft(
 
 function renderMarkdownWithPlaceholders(
   markdownPath: string,
-  theme: string = "default",
+  theme?: string,
   color?: string,
   citeStatus: boolean = true,
   title?: string,
   renderMermaidWithChrome: boolean = false,
   egoSpaceId?: number,
+  series?: string,
 ): MarkdownRenderResult {
   const __filename = fileURLToPath(import.meta.url);
   const __dirname = path.dirname(__filename);
   const mdToWechatScript = path.join(__dirname, "md-to-wechat.ts");
-  const baseDir = path.dirname(markdownPath);
-
   const args = [mdToWechatScript, markdownPath];
   if (title) args.push("--title", title);
+  if (series) args.push("--series", series);
   if (theme) args.push("--theme", theme);
   if (color) args.push("--color", color);
   if (!citeStatus) args.push("--no-cite");
   if (renderMermaidWithChrome) args.push("--render-mermaid-with-chrome");
   if (egoSpaceId) args.push("--ego-space", String(egoSpaceId));
 
-  console.error(`[wechat-api] Rendering markdown with placeholders via md-to-wechat: ${theme}${color ? `, color: ${color}` : ""}, citeStatus: ${citeStatus}`);
   const result = runBunScript(args, {
     stdio: ["inherit", "pipe", "pipe"],
-    cwd: baseDir,
   });
 
   if (result.status !== 0) {
@@ -456,6 +450,7 @@ Options:
   --summary <text>    Article summary/digest (max 128 chars)
   --source-url <url>  Original article URL ("阅读原文" link, max 1KB)
   --theme <name>      Theme name for markdown (default, grace, simple, modern). Default: default
+  --series <name>     Use a named series template for Markdown
   --color <name|hex>  Primary color (blue, green, vermilion, etc. or hex)
   --cover <path>      Cover image path (local or URL)
   --account <alias>   Select account by alias (for multi-account setups)
@@ -518,7 +513,8 @@ interface CliArgs {
   original?: boolean;
   contentSource?: string;
   collection?: string | null;
-  theme: string;
+  series?: string;
+  theme?: string;
   color?: string;
   cover?: string;
   account?: string;
@@ -548,7 +544,6 @@ function parseArgs(argv: string[]): CliArgs {
     filePath: "",
     isHtml: false,
     articleType: "news",
-    theme: "default",
     citeStatus: true,
     renderMermaidWithChrome: false,
     preview: false,
@@ -586,6 +581,10 @@ function parseArgs(argv: string[]): CliArgs {
       args.collection = value();
     } else if (arg === '--no-collection') {
       args.collection = null;
+    } else if (arg === "--series" || arg.startsWith("--series=")) {
+      const name = arg === "--series" ? value() : browserOptionValue("--series", arg.slice("--series=".length));
+      if (args.series !== undefined && args.series !== name) throw new Error("Conflicting --series values");
+      args.series = name;
     } else if (arg === "--theme") {
       args.theme = value();
     } else if (arg === "--color") {
@@ -796,6 +795,7 @@ export async function runWechatApi(argv: string[], deps = existingDraftDependenc
     return;
   }
   const args = parseArgs(argv);
+  if (args.isHtml && args.series !== undefined) throw new Error("--series requires Markdown input");
 
   const filePath = path.resolve(args.filePath);
   if (!fs.existsSync(filePath)) {
@@ -810,7 +810,12 @@ export async function runWechatApi(argv: string[], deps = existingDraftDependenc
   const metadataPath = args.isHtml ? filePath.replace(/\.html$/i, '.md') : filePath;
   const declarationMetadata = fs.existsSync(metadataPath) && fs.statSync(metadataPath).isFile()
     ? parseFrontmatter(fs.readFileSync(metadataPath, 'utf8')).frontmatter : {};
-  assertApiDeclarationsSupported(resolveDeclarations(args, declarationMetadata, resolved));
+  if (args.articleType === 'newspic' && (args.series !== undefined || declarationMetadata.series !== undefined)) {
+    throw new Error('Series templates require a Markdown article (--type news)');
+  }
+  const declarations = resolveDeclarations(args, declarationMetadata, resolved);
+  // An article layout preview exits from the dry-run branch before any API access.
+  if (!(args.dryRun && args.preview && args.articleType === 'news')) assertApiDeclarationsSupported(declarations);
 
   if (args.articleType === 'newspic' && (args.cover || ['coverImage','featureImage','cover_image','cover','image'].some(key => declarationMetadata[key]))) {
     throw new Error('newspic cannot apply a separate cover. Use the intended image first in the gallery.');
@@ -825,6 +830,7 @@ export async function runWechatApi(argv: string[], deps = existingDraftDependenc
   let htmlContent: string;
   let frontmatter: Record<string, string> = {};
   let contentImages: ImageInfo[] = [];
+  let series: string | undefined;
 
   if (args.isHtml) {
     htmlPath = filePath;
@@ -851,10 +857,10 @@ export async function runWechatApi(argv: string[], deps = existingDraftDependenc
     if (!digest) digest = frontmatter.digest || frontmatter.summary || frontmatter.description || "";
 
     assertGalleryFields(args.articleType, digest, sourceUrl);
-    console.error(`[wechat-api] Theme: ${args.theme}${args.color ? `, color: ${args.color}` : ""}, citeStatus: ${args.citeStatus}`);
-    const rendered = renderMarkdownWithPlaceholders(filePath, args.theme, args.color, args.citeStatus, args.title, args.renderMermaidWithChrome, args.egoSpaceId);
+    const rendered = renderMarkdownWithPlaceholders(filePath, args.theme, args.color, args.citeStatus, args.title, args.renderMermaidWithChrome, args.egoSpaceId, args.series);
     htmlPath = rendered.htmlPath;
     contentImages = rendered.contentImages;
+    series = rendered.series;
     if (!title) title = rendered.title;
     if (!author) author = rendered.author;
     if (!digest && args.articleType === 'news') digest = rendered.summary;
@@ -887,7 +893,7 @@ export async function runWechatApi(argv: string[], deps = existingDraftDependenc
   if (!author && resolved.default_author) author = resolved.default_author;
 
   if (args.dryRun) {
-    const preview = args.preview ? await openEgoPreview(args.egoSpaceId, htmlPath, contentImages, filePath) : undefined;
+    const preview = args.preview ? await openEgoPreview(args.egoSpaceId, { bodyHtml: htmlContent, title, images: contentImages, sourcePath: filePath }) : undefined;
     console.log(JSON.stringify({
       method,
       articleType: args.articleType,
@@ -896,6 +902,7 @@ export async function runWechatApi(argv: string[], deps = existingDraftDependenc
       digest: digest || undefined,
       sourceUrl: sourceUrl || undefined,
       htmlPath,
+      series,
       contentLength: htmlContent.length,
       placeholderImageCount: contentImages.length || undefined,
       account: resolved.alias || undefined,

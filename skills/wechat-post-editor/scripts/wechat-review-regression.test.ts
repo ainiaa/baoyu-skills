@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { parseFrontmatter, replaceMarkdownImagesWithPlaceholders } from './wechat-markdown.ts';
+import { imageElements, restoreMarkdownImages } from './wechat-html-images.ts';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -93,6 +94,277 @@ test('frontmatter delimiters tolerate trailing whitespace and reject unclosed me
   assert.deepEqual({...parseFrontmatter('--- \r\noriginal: false\r\n---\t \r\nBody').frontmatter}, {original:'false'});
   assert.throws(() => parseFrontmatter('---\n# note\noriginal: false\nBody'), /unclosed|unterminated/i);
   for (const body of ['---\nBody','---\nBody\n---\nMore']) assert.equal(parseFrontmatter(body).body, body);
+});
+
+test('Markdown conversion preserves literal metadata and rich formatting in every theme', t => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'wx-render-metadata-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  fs.writeFileSync(path.join(dir, 'article.md'), [
+    '---', 'title: "研发: 周报"', 'author: "示例 # 作者"', 'summary: |-',
+    '  摘要第一行', '  摘要第二行', 'original: true', 'content_source: 个人观点，仅供参考', '---',
+    '# 正文标题', '', '第一段与[参考链接](https://example.test/ref)。', '',
+    '| 项目 | 进度 |', '| --- | --- |', '| 测试 | 通过 |',
+  ].join('\n'));
+  for (const theme of ['default', 'grace', 'simple', 'modern']) {
+    const result = spawnSync('bun', [path.join(import.meta.dirname, 'md-to-wechat.ts'), 'article.md', '--theme', theme], {
+      cwd: dir, encoding: 'utf8', env: { ...process.env, TMPDIR: dir },
+    });
+    assert.equal(result.status, 0, result.stderr);
+    const article = JSON.parse(result.stdout);
+    const html = fs.readFileSync(article.htmlPath, 'utf8');
+    assert.equal(article.title, '研发: 周报');
+    assert.equal(article.author, '示例 # 作者');
+    assert.equal(article.summary, '摘要第一行 摘要第二行');
+    assert.match(html, /<title>研发: 周报<\/title>/);
+    assert.match(html, /<meta name="author" content="示例 # 作者"/);
+    assert.match(html, /<meta name="description" content="摘要第一行\n摘要第二行"/);
+    assert.match(html, /<table[\s>]/);
+    assert.match(html, /https:\/\/example\.test\/ref/);
+    assert.doesNotMatch(result.stderr, /Error parsing front-matter/);
+  }
+});
+
+test('Markdown conversion preserves body text after a leading horizontal rule', t => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'wx-render-rule-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  fs.writeFileSync(path.join(dir, 'article.md'), '---\n\n第一段应当保留。\n\n---\n\n末段也应当保留。\n');
+  const result = spawnSync('bun', [path.join(import.meta.dirname, 'md-to-wechat.ts'), 'article.md'], {
+    cwd: dir, encoding: 'utf8', env: { ...process.env, TMPDIR: dir },
+  });
+  assert.equal(result.status, 0, result.stderr);
+  const html = fs.readFileSync(JSON.parse(result.stdout).htmlPath, 'utf8');
+  const body = html.slice(html.indexOf('<body'));
+  assert.match(body, /第一段应当保留。/);
+  assert.match(body, /末段也应当保留。/);
+});
+
+test('an explicit article title also overrides the rendered HTML title', t => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'wx-render-title-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const configDir = path.join(dir, '.baoyu-skills', 'wechat-post-editor');
+  fs.mkdirSync(configDir, { recursive: true });
+  fs.writeFileSync(path.join(configDir, 'EXTEND.md'), 'default_publish_method: api\n');
+  const title = '审核: A & B';
+  const inputs = [
+    ['md-to-wechat.ts', '---\ntitle: 原标题\n---\n\n# 正文标题\n\n正文。\n'],
+    ['wechat-api.ts', '# 正文标题\n\n正文。\n', '--dry-run', '--direct'],
+  ];
+
+  for (const [script, source, ...flags] of inputs) {
+    fs.writeFileSync(path.join(dir, 'article.md'), source);
+    const result = spawnSync('bun', [path.join(import.meta.dirname, script), 'article.md', '--title', title, ...flags], {
+      cwd: dir, encoding: 'utf8', env: { ...process.env, TMPDIR: dir },
+    });
+    assert.equal(result.status, 0, result.stderr);
+    const article = JSON.parse(result.stdout);
+    const html = fs.readFileSync(article.htmlPath, 'utf8');
+    assert.equal(article.title, title);
+    assert.match(html, /<title>审核: A &amp; B<\/title>/, script);
+    assert.match(html, /正文。/);
+  }
+});
+
+test('Markdown entry points keep each named series on its own template', t => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'wx-series-styles-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const config = path.join(dir, '.baoyu-skills', 'wechat-post-editor');
+  fs.mkdirSync(path.join(config, 'styles'), { recursive: true });
+  fs.writeFileSync(path.join(config, 'EXTEND.md'), 'default_publish_method: api\ndefault_theme: grace\n');
+  fs.writeFileSync(path.join(config, 'styles', 'series-a.css'), 'h2 { color: #123947; text-align: left; }');
+  fs.writeFileSync(path.join(config, 'styles', 'series-b.css'), 'h2 { color: #716491; text-align: right; }');
+  fs.mkdirSync(path.join(dir, 'drafts'));
+  const markdown = '# 主标题\n\n## 小标题\n\n正文。\n';
+  const writeArticle = (series?: string) => fs.writeFileSync(path.join(dir, 'drafts', 'post.md'),
+    (series ? '---\nseries: ' + series + '\n---\n' : '') + markdown);
+  const run = (script: string, ...flags: string[]) => spawnSync('bun', [
+    path.join(import.meta.dirname, script), 'drafts/post.md', ...flags,
+  ], { cwd: dir, encoding: 'utf8', env: { ...process.env, TMPDIR: dir } });
+  const htmlOf = (result: ReturnType<typeof run>) => {
+    assert.equal(result.status, 0, result.stderr);
+    return fs.readFileSync(JSON.parse(result.stdout).htmlPath, 'utf8');
+  };
+
+  writeArticle('series-a');
+  const a = htmlOf(run('md-to-wechat.ts'));
+  assert.match(a, /<h2[^>]+text-align:\s*left/);
+  assert.match(a, /#123947/i);
+  assert.doesNotMatch(a, /#716491/i);
+  assert.equal(htmlOf(run('wechat-api.ts', '--dry-run')), a);
+
+  writeArticle();
+  const b = htmlOf(run('md-to-wechat.ts', '--series', 'series-b'));
+  assert.match(b, /<h2[^>]+text-align:\s*right/);
+  assert.match(b, /#716491/i);
+  assert.doesNotMatch(b, /#123947/i);
+  assert.equal(htmlOf(run('wechat-api.ts', '--dry-run', '--series', 'series-b')), b);
+  const standard = htmlOf(run('md-to-wechat.ts'));
+  assert.match(standard, /#92617E/i);
+  assert.equal(htmlOf(run('wechat-api.ts', '--dry-run')), standard);
+  assert.doesNotMatch(standard, /#123947|#716491/i);
+
+  writeArticle('series-a');
+  for (const [flags, error] of [
+    [['--series', 'series-b'], /conflict/i],
+    [['--theme', 'grace'], /series.*theme/i],
+  ] as const) {
+    const result = run('md-to-wechat.ts', ...flags);
+    assert.notEqual(result.status, 0);
+    assert.match(result.stderr, error);
+  }
+  writeArticle('missing-series');
+  const missing = run('wechat-api.ts', '--dry-run');
+  assert.notEqual(missing.status, 0);
+  assert.match(missing.stderr, /unknown series.*missing-series/i);
+});
+
+test('series flags never silently fall back to the standalone theme', t => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'wx-series-flags-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const prefs = path.join(dir, '.baoyu-skills', 'wechat-post-editor');
+  fs.mkdirSync(prefs, { recursive: true });
+  fs.writeFileSync(path.join(prefs, 'EXTEND.md'), 'default_publish_method: api\n');
+  const post = path.join(dir, 'post.md');
+  fs.writeFileSync(post, '# 文章标题\n\n## 小标题\n\n正文。');
+  const run = (script: string, ...flags: string[]) => spawnSync('bun', [path.join(import.meta.dirname, script), ...flags], {
+    cwd: dir, encoding: 'utf8', env: { ...process.env, TMPDIR: dir },
+  });
+
+  for (const [script, ...flags] of [['md-to-wechat.ts'], ['wechat-api.ts', '--dry-run']]) {
+    const output = run(script!, '--series=project-docs', 'post.md', ...flags);
+    assert.equal(output.status, 0, output.stderr);
+    assert.equal(JSON.parse(output.stdout).series, 'project-docs', script);
+  }
+
+  for (const [args, message] of [
+    [['--seres', 'project-docs', 'post.md'], /Unknown option: --seres/],
+    [['post.md', '--series'], /--series requires a value/],
+    [['--series=', 'post.md'], /--series requires a value/],
+    [['post.md', 'post.md'], /one Markdown input/i],
+  ] as const) {
+    const rejected = run('md-to-wechat.ts', ...args);
+    assert.notEqual(rejected.status, 0);
+    assert.match(rejected.stderr, message);
+    assert.equal(rejected.stdout, '');
+  }
+
+  fs.writeFileSync(post, '---\nseries: project-docs\n---\n\n# 文章标题\n\n正文。');
+  const browser = run('wechat-article.ts', '--markdown', 'post.md', '--series=converge', '--cdp-port', '1');
+  assert.notEqual(browser.status, 0);
+  assert.match(browser.stderr, /Conflicting series in --series and Markdown frontmatter/);
+});
+
+test('the built-in comparison and practical guide templates keep their distinct visual rules', t => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'wx-built-in-series-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  fs.writeFileSync(path.join(dir, 'post.md'), [
+    '# 文章标题', '', '## 小标题', '', '正文与[引用](https://example.test/ref)。',
+    '', '| 表头 |', '| --- |', '| 内容 |',
+    '', '<figure><img src="https://example.test/chart.png"><figcaption>例图说明</figcaption></figure>',
+  ].join('\n'));
+  for (const [series, accent, other] of [
+    ['product-comparison', '#123947', '#0f4c81'],
+    ['ai-practical-guide', '#0f4c81', '#123947'],
+  ]) {
+    const result = spawnSync('bun', [path.join(import.meta.dirname, 'md-to-wechat.ts'), 'post.md', '--series', series!], {
+      cwd: dir, encoding: 'utf8', env: { ...process.env, TMPDIR: dir },
+    });
+    assert.equal(result.status, 0, result.stderr);
+    const article = JSON.parse(result.stdout);
+    const html = fs.readFileSync(article.htmlPath, 'utf8');
+    assert.equal(article.series, series);
+    const heading = html.match(/<h2[^>]*>/i)?.[0] ?? '';
+    assert.ok(heading.includes(accent!), heading);
+    assert.ok(!heading.includes(other!), heading);
+    assert.match(heading, /text-align:\s*left/);
+    assert.match(html, /<table[^>]+table-layout:\s*fixed/);
+    assert.match(html, /<figcaption[^>]+font-size:\s*1[23]px/);
+    assert.match(html, /<i[^>]+display:\s*block[^>]*>https:\/\/example\.test\/ref/);
+  }
+});
+
+test('Project Docs and Converge keep distinct heading, callout and command styles', t => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'wx-skill-series-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const prefs = path.join(dir, '.baoyu-skills', 'wechat-post-editor');
+  fs.mkdirSync(prefs, { recursive: true });
+  fs.writeFileSync(path.join(prefs, 'EXTEND.md'), 'default_publish_method: api\ndefault_theme: grace\n');
+  const content = [
+    '# Skill 更新', '', '> 版本提示。', '', '## 安装与使用', '', '正文段落。',
+    '', '~~~sh', 'curl -fsSL https://example.test/install.sh --output skill-install.sh', '~~~',
+  ].join('\n');
+  const render = (series: string, cli: string, ...flags: string[]) => {
+    fs.writeFileSync(path.join(dir, 'post.md'), '---\nseries: ' + series + '\n---\n' + content);
+    const result = spawnSync('bun', [path.join(import.meta.dirname, cli), 'post.md', ...flags], {
+      cwd: dir, encoding: 'utf8', env: { ...process.env, TMPDIR: dir },
+    });
+    assert.equal(result.status, 0, result.stderr);
+    const output = JSON.parse(result.stdout);
+    assert.equal(output.series, series);
+    return fs.readFileSync(output.htmlPath, 'utf8');
+  };
+
+  const docs = render('project-docs', 'md-to-wechat.ts');
+  assert.equal(render('project-docs', 'wechat-api.ts', '--dry-run'), docs);
+  assert.match(docs, /<h2[^>]+border-left:\s*4px solid #0d9488/);
+  assert.match(docs, /<h2[^>]+text-align:\s*left/);
+  assert.match(docs, /<p[^>]+font-size:\s*17px[^>]*>正文段落/);
+  assert.match(docs, /<blockquote[^>]+background-color:\s*#f0fdfa/);
+  assert.match(docs, /<pre[^>]+background-color:\s*#f1f5f9/);
+  assert.match(docs, /<span class="mac-sign"[^>]+display:\s*none/);
+  assert.doesNotMatch(docs, /#92617E/i);
+
+  const converge = render('converge', 'md-to-wechat.ts');
+  assert.equal(render('converge', 'wechat-api.ts', '--dry-run'), converge);
+  assert.match(converge, /<h2[^>]+background-color:\s*#0f4c81/);
+  assert.match(converge, /<h2[^>]+text-align:\s*center/);
+  assert.match(converge, /<pre[^>]+white-space:\s*pre-wrap/);
+  assert.match(converge, /<span class="mac-sign"[^>]+display:\s*flex/);
+  assert.match(converge, /https:\/\/example\.test\/install\.sh/);
+  assert.doesNotMatch(converge, /#0d9488|#f0fdfa|#92617E/i);
+});
+
+test('a series draft preserves its first chapter and removes only a duplicate leading title', t => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'wx-series-headings-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  for (const [start, first, duplicated] of [
+    ['## 第一章\n\n', '第一章', false],
+    ['# 发布说明\n\n## 第一章\n\n', '第一章', true],
+    ['引言。\n\n## 第一章\n\n', '第一章', false],
+  ] as const) {
+    fs.writeFileSync(path.join(dir, 'post.md'), '---\ntitle: 发布说明\nseries: project-docs\n---\n\n' + start + '段落。\n\n## 第二章\n\n正文。');
+    const result = spawnSync('bun', [path.join(import.meta.dirname, 'md-to-wechat.ts'), 'post.md'], {
+      cwd: dir, encoding: 'utf8', env: { ...process.env, TMPDIR: dir },
+    });
+    assert.equal(result.status, 0, result.stderr);
+    const html = fs.readFileSync(JSON.parse(result.stdout).htmlPath, 'utf8');
+    assert.match(html, /<title>发布说明<\/title>/);
+    assert.deepEqual([...html.matchAll(/<h2[^>]*>([^<]+)<\/h2>/g)].map(match => match[1]), [first, '第二章']);
+    if (duplicated) assert.doesNotMatch(html, /<h1[^>]*>发布说明<\/h1>/);
+  }
+});
+
+test('restoring Markdown images preserves the named series styles and alternative text', t => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'wx-series-image-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  fs.writeFileSync(path.join(dir, 'chart.png'), Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jvosAAAAASUVORK5CYII=', 'base64'));
+  fs.writeFileSync(path.join(dir, 'post.md'), '# 发布说明\n\n![版本图 "示例"](chart.png)\n\n正文。');
+  const run = (series: string) => {
+    const result = spawnSync('bun', [path.join(import.meta.dirname, 'md-to-wechat.ts'), 'post.md', '--series', series], {
+      cwd: dir, encoding: 'utf8', env: { ...process.env, TMPDIR: dir },
+    });
+    assert.equal(result.status, 0, result.stderr);
+    const receipt = JSON.parse(result.stdout);
+    const html = fs.readFileSync(receipt.htmlPath, 'utf8');
+    assert.match(html, />WECHATIMGPH_1<\/p>/);
+    const [image] = imageElements(restoreMarkdownImages(html, receipt.contentImages));
+    assert.ok(image, 'The renderer did not restore the image');
+    const attrs = Object.fromEntries(image.attrs.map(({ name, value }) => [name, value]));
+    assert.equal(attrs.alt, '版本图 "示例"');
+    return attrs.style ?? '';
+  };
+  assert.match(run('project-docs'), /border:\s*1px solid #e2e8f0/);
+  assert.match(run('project-docs'), /border-radius:\s*8px/);
+  assert.doesNotMatch(run('converge'), /border-radius|#e2e8f0/);
 });
 
 test('same HTML draft produces matching browser, API preview and submitted metadata', async t => {
@@ -299,7 +571,7 @@ test('Mermaid render failures stop Markdown preparation before a draft can lose 
   t.after(() => fs.rmSync(root,{recursive:true,force:true}));
   const input = path.join(root,'post.md');
   fs.writeFileSync(input,'# Diagram\n\n```mermaid\ngraph TD\nA --> B\n```\n');
-  for (const name of ['md-to-wechat.ts','wechat-markdown.ts','wechat-yaml.ts','wechat-ego-artifacts.ts','wechat-html-images.ts','wechat-image-processor.ts']) {
+  for (const name of ['md-to-wechat.ts','wechat-markdown.ts','wechat-yaml.ts','wechat-ego-artifacts.ts','wechat-html-images.ts','wechat-image-processor.ts','wechat-series-style.ts','wechat-extend-config.ts','wechat-declarations.ts']) {
     fs.copyFileSync(path.join(import.meta.dirname,name),path.join(root,name));
   }
   const modules = path.join(root,'node_modules');

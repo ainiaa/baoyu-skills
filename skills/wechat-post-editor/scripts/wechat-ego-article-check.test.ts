@@ -61,7 +61,10 @@ function groupedBrowser({ wrongDraft = false, wrongEntry = false } = {}) {
   const preview = {
     label: 'p4', async url() { return 'https://mp.weixin.qq.com/s/second'; }, async waitForSelector() {},
     async cdp(_method: string, params: { width?: number }) { width = params.width ?? 0; },
-    async evaluate(source: string) { return source.includes('naturalWidth') ? { width, images: [], overflow: [] } : article; },
+    async evaluate(source: string) {
+      if (source.includes('previewStyleDifferences')) return [];
+      return source.includes('naturalWidth') ? { width, images: [], overflow: [] } : article;
+    },
   };
   const pages = { p1: editor, p3: editor, p4: preview };
   const task = { page: (label: string) => pages[label as keyof typeof pages], newPage: async () => dashboard } as unknown as Parameters<typeof runEgoArticleCheck>[0];
@@ -106,6 +109,14 @@ function browser({ editor = final, rendered = final, initialReadback = editor, o
       actions.push(`width:${width}`);
     },
     async evaluate(code: string) {
+      if (code.includes('previewStyleDifferences')) {
+        const { document } = parseHTML('<html><body><div id="js_content">' + rendered.html + '</div></body></html>');
+        try {
+          return vm.runInNewContext(code, { document, getComputedStyle: (el: HTMLElement) => el.style });
+        } catch (error) {
+          throw new Error(String(error));
+        }
+      }
       if (code.includes('naturalWidth')) {
         return { width: changeWidth ? width : 1600, images: unloaded ? [0] : [], overflow: width === overflowAt ? ['table'] : [] };
       }
@@ -130,10 +141,88 @@ test('the ordinary article route captures the original and checks the prepared e
 });
 
 test('the ordinary article route checks a fresh draft-box editor and the actual WeChat card preview at three widths', async () => {
-  const b = browser({ rendered: { ...final, html: final.html.replace('?wx_fmt=png', '?wx_fmt=webp').replace('<a href="https://example.test/ref">https://example.test/ref</a>', 'https://example.test/ref') } });
-  const result = await runEgoArticleCheck(b.task, config, 'after-save', final);
+  const originalLink = '<a href="https://example.test/ref">https://example.test/ref</a>';
+  const editor = { ...final, html: final.html.replace(originalLink, originalLink.replace('<a ', '<a style="color:#123947" ')) };
+  const b = browser({ editor, rendered: { ...final, html: final.html.replace('?wx_fmt=png', '?wx_fmt=webp').replace(originalLink, 'https://example.test/ref') } });
+  const result = await runEgoArticleCheck(b.task, config, 'after-save', editor);
   assert.equal(result.stage, 'after-save');
   assert.deepEqual(b.actions, ['dashboard', 'draft-box', 'open-edit-card', 'read-editor', 'open-preview-card', 'width:320', 'width:390', 'width:1024', 'restore']);
+});
+
+test('an incidental inline wrapper does not shift the style comparison onto another paragraph', async () => {
+  const expected = { ...final, html: '<p>开头</p><p>正文 <span style="font-weight:700">重点</span></p>' };
+  const wrapped = { ...expected, html: expected.html.replace('开头', '<span hidden>隐藏备注</span><span>开头</span>') };
+  const changed = { ...wrapped, html: wrapped.html.replace('font-weight:700', 'font-weight:400') };
+  await runEgoArticleCheck(browser({ editor: expected, rendered: wrapped }).task, config, 'after-save', expected);
+  await assert.rejects(runEgoArticleCheck(browser({ editor: expected, rendered: changed }).task, config, 'after-save', expected), /font-weight/);
+});
+
+test('the saved preview rejects changes to approved typography, table colors and reference display', async () => {
+  const html = '<h2 style="text-align:left;color:rgb(18, 57, 71);border-left-width:4px;border-left-style:solid;border-left-color:#0d9488">小标题</h2>'
+    + '<p style="font-size:16px">正文</p><table><tr><th style="background-color:rgb(238, 244, 243)">表头</th></tr></table>'
+    + '<p>引用 <i style="display:block">https://example.test/ref</i></p>';
+  const article = { ...final, html };
+  const matching = browser({ editor: article, rendered: article });
+  assert.equal((await runEgoArticleCheck(matching.task, config, 'after-save', article)).stage, 'after-save');
+  for (const [from, to, property] of [
+    ['text-align:left', 'text-align:center', 'text-align'],
+    ['border-left-width:4px', 'border-left-width:0px', 'border-left-width'],
+    ['border-left-style:solid', 'border-left-style:dotted', 'border-left-style'],
+    ['border-left-color:#0d9488', 'border-left-color:#0f4c81', 'border-left-color'],
+    ['font-size:16px', 'font-size:14px', 'font-size'],
+    ['rgb(238, 244, 243)', 'rgb(250, 220, 225)', 'background-color'],
+    ['display:block', 'display:inline', 'display'],
+  ]) {
+    const drift = browser({ editor: article, rendered: { ...article, html: html.replace(from!, to!) } });
+    await assert.rejects(runEgoArticleCheck(drift.task, config, 'after-save', article), new RegExp('样式.*' + property));
+  }
+});
+
+test('a one-line body edit still checks layout outside the edited paragraph', async t => {
+  const img = 'https://mmbiz.qpic.cn/mmbiz_png/layout/0';
+  const html = '<section style="font-size:16px">'
+    + '<h2 style="display:table;font-size:1.25em;margin-top:2em">第一章</h2><p>新正文，只改这一句。</p>'
+    + '<blockquote style="padding-left:14px">保留引用</blockquote>'
+    + '<figure><img style="width:100%;border-top-left-radius:8px" src="' + img + '"><figcaption>保留图注</figcaption></figure>'
+    + '<table style="border-collapse:collapse"><tr><td style="border-top-width:1px;border-top-style:solid;padding-left:6px">表格数据</td></tr></table>'
+    + '<pre><code style="white-space:pre-wrap">bun run verify</code></pre>'
+    + '<p>参考 <i style="overflow-wrap:anywhere">https://example.test/reference</i></p></section>';
+  const editor = { ...final, html };
+  const old = { ...editor, html: html.replace('新正文，只改这一句。', '原来的正文。') };
+  const rendered = { ...editor, html: html.replace('1.25em', '20px').replace('2em', '40px') };
+  assert.equal((await runEgoArticleCheck(browser({ editor, rendered }).task, config, 'after-save', editor, old)).stage, 'after-save');
+  for (const [from, to, property] of [
+    ['display:table', 'display:block', 'display'],
+    ['font-size:20px', 'font-size:24px', 'font-size'],
+    ['40px', '0px', 'margin-top'],
+    ['padding-left:14px', 'padding-left:0px', 'padding-left'],
+    ['width:100%', 'width:60%', 'width'],
+    ['border-top-left-radius:8px', 'border-top-left-radius:0px', 'border-top-left-radius'],
+    ['border-collapse:collapse', 'border-collapse:separate', 'border-collapse'],
+    ['border-top-width:1px', 'border-top-width:0px', 'border-top-width'],
+    ['white-space:pre-wrap', 'white-space:nowrap', 'white-space'],
+    ['overflow-wrap:anywhere', 'overflow-wrap:normal', 'overflow-wrap'],
+  ] as const) {
+    await t.test(property, async () => {
+      const shifted = { ...rendered, html: rendered.html.replace(from, to) };
+      const { task, actions } = browser({ editor, rendered: shifted });
+      await assert.rejects(runEgoArticleCheck(task, config, 'after-save', editor, old), new RegExp('样式.*' + property));
+      assert.equal(actions.at(-1), 'restore');
+    });
+  }
+});
+
+test('the layout check rejects a hidden untouched section when the preview HTML still contains its text', async () => {
+  const html = '<p>修订后的开头</p><section><h2>另一章</h2><p>这段必须可见。</p></section><p style="display:none">隐藏备注</p>';
+  const editor = { ...final, html };
+  const original = { ...editor, html: html.replace('修订后的开头', '旧开头') };
+  const valid = browser({ editor, rendered: editor });
+  assert.equal((await runEgoArticleCheck(valid.task, config, 'after-save', editor, original)).stage, 'after-save');
+  for (const style of ['display:none', 'visibility:hidden', 'opacity:0', 'content-visibility:hidden']) {
+    const rendered = { ...editor, html: html.replace('<section>', `<section style="${style}">`) };
+    const invalid = browser({ editor, rendered });
+    await assert.rejects(runEgoArticleCheck(invalid.task, config, 'after-save', editor, original), /预览样式.*not visible/);
+  }
 });
 
 test('the preview follows the card verified by ID and stops if same-title cards reorder', async () => {
@@ -200,6 +289,30 @@ test('a watermarked preview image can use another CDN path only with the same We
   assert.equal((await runEgoArticleCheck(browser({ editor, rendered: actual }).task, config, 'after-save', editor)).stage, 'after-save');
   const changed = { ...actual, html: actual.html.replace('"252"', '"305"') };
   await assert.rejects(runEgoArticleCheck(browser({ editor, rendered: changed }).task, config, 'after-save', editor), /预览.*配图/);
+});
+
+test('the actual preview checks each image and link against its position in the article', async t => {
+  const url = 'https://mmbiz.qpic.cn/mmbiz_png/step-screenshot/0';
+  const image = `<img src="${url}">`;
+  const figure = `<figure>${image}</figure>`;
+  const text = '<p>第一步</p>';
+  const second = '<p>第二步</p>';
+  const caption = '<p>第一步配图</p>';
+  const editor = { ...final, html: `${text}${figure}${caption}${second}` };
+  const wrapped = { ...editor, html: `${text}\n<p><img data-src="${url.replace('/0', '/640')}"></p>\n${caption}${second}` };
+  const moved = { ...editor, html: `${text}${caption}${second}${figure}` };
+  const link = '<a href="https://mp.weixin.qq.com/s/article">往期文章</a>';
+  const references = { ...final, html: `<p>第一条 ${link}</p><p>第二条 往期文章</p>` };
+  const movedLink = { ...references, html: `<p>第一条 往期文章</p><p>第二条 ${link}</p>` };
+
+  for (const [kind, approved, valid, invalid] of [['image', editor, wrapped, moved], ['link', references, references, movedLink]] as const) {
+    await t.test(kind, async () => {
+      const good = browser({ editor: approved, rendered: valid });
+      assert.equal((await runEgoArticleCheck(good.task, config, 'after-save', approved)).stage, 'after-save');
+      const bad = browser({ editor: approved, rendered: invalid });
+      await assert.rejects(runEgoArticleCheck(bad.task, config, 'after-save', approved), /预览.*配图或引用链接/);
+    });
+  }
 });
 
 test('the ordinary article route refuses the wrong draft, similarly titled old preview, wrong site, and broken layout', async () => {
@@ -322,7 +435,10 @@ const pages = {
   p4: { label: 'p4', async waitForSelector() {}, async evaluate() { return expected; } },
   p5: { label: 'p5', async url() { return 'https://mp.weixin.qq.com/s/test'; }, async waitForSelector() {},
     async cdp(_method, params) { width = params.width; },
-    async evaluate(code) { return code.includes('naturalWidth') ? { width, images: [], overflow: [] } : expected; } },
+    async evaluate(code) {
+      if (code.includes('previewStyleDifferences')) return [];
+      return code.includes('naturalWidth') ? { width, images: [], overflow: [] } : expected;
+    } },
 };
 globalThis.taskSpace = async () => ({ page: label => pages[label], async newPage() {
   return { label: 'p2', async goto() {}, async waitForSelector() {}, async hover() {}, async evaluate() { return ['目标文章']; }, async click(selector) {
@@ -335,9 +451,15 @@ await import('data:text/javascript;base64,' + Buffer.from(input).toString('base6
 `);
   writeFileSync(path.join(dir, 'ego-browser'), '#!/bin/sh\n[ "$1" = nodejs ] || exit 3\nexec "$WECHAT_CHECK_NODE" "$WECHAT_CHECK_MOCK"\n', { mode: 0o700 });
   const cli = fileURLToPath(new URL('./wechat-ego-article-check.ts', import.meta.url));
-  const run = (stage: string) => spawnSync(process.execPath, ['--import', import.meta.resolve('tsx'), cli, stage, configPath, expected, original], {
+  const run = (stage: string) => spawnSync(process.execPath, ['--import', import.meta.resolve('tsx'), cli, stage, configPath, expected, ...(stage === 'after-create' ? [] : [original])], {
     cwd: dir, encoding: 'utf8', env: { ...process.env, PATH: dir + path.delimiter + process.env.PATH, WECHAT_CHECK_NODE: process.execPath, WECHAT_CHECK_MOCK: mock },
   });
+  writeFileSync(configPath, JSON.stringify({ ...config, originalTitle: undefined }));
+  const created = run('after-create');
+  assert.equal(created.status, 0, created.stderr);
+  assert.deepEqual(JSON.parse(created.stdout), { stage: 'after-create', pageLabel: 'p4', previewPage: 'p5', widths: [320, 390, 1024] });
+  assert.throws(() => statSync(original), { code: 'ENOENT' });
+  writeFileSync(configPath, JSON.stringify(config));
   const start = run('before-edit');
   assert.equal(start.status, 0, start.stderr);
   assert.deepEqual(JSON.parse(start.stdout), { stage: 'before-edit', pageLabel: 'p3' });

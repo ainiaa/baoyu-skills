@@ -151,11 +151,17 @@ async function preparePreview(html: string, base: URL): Promise<string> {
   return serialize(doc);
 }
 
-export async function openEgoPreview(spaceId: number | undefined, htmlPath: string, images: ArticleImage[], sourcePath: string): Promise<Preview> {
+export async function openEgoPreview(
+  spaceId: number | undefined,
+  article: { bodyHtml: string; title: string; images: ArticleImage[]; sourcePath: string },
+): Promise<Preview> {
   if (!spaceId) throw new Error('--preview requires --ego-space <id>');
-  const base = pathToFileURL(path.resolve(sourcePath));
-  const mapped = await Promise.all(images.map(async image => ({ ...image, localPath: await inlineImage(image.localPath, base) })));
-  const html = await preparePreview(restoreMarkdownImages(await fs.readFile(htmlPath, 'utf8'), mapped), base);
+  const base = pathToFileURL(path.resolve(article.sourcePath));
+  const mapped = await Promise.all(article.images.map(async image => ({ ...image, localPath: await inlineImage(image.localPath, base) })));
+  const title = article.title.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;');
+  const body = restoreMarkdownImages(article.bodyHtml, mapped);
+  const html = await preparePreview(`<!doctype html><html><head><title>${title}</title>
+<meta name="viewport" content="width=device-width, initial-scale=1"></head><body>${body}</body></html>`, base);
   const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'wechat-ego-preview-'));
   const input = path.join(dir, 'preview.html');
   try {

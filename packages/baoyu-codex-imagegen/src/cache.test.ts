@@ -4,14 +4,22 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { cacheKey, lookupCache, storeCache, FileLock } from "./cache.ts";
 
-test("cacheKey is deterministic and order-independent for refs", () => {
-  const k1 = cacheKey("hello", "16:9", ["a.png", "b.png"]);
-  const k2 = cacheKey("hello", "16:9", ["b.png", "a.png"]);
-  expect(k1).toBe(k2);
-  const k3 = cacheKey("hello", "16:9", []);
-  expect(k3).not.toBe(k1);
-  const k4 = cacheKey("hello", "1:1", []);
-  expect(k4).not.toBe(k3);
+test("cacheKey tracks reference bytes and ordering", async () => {
+  const dir = await mkdtemp(path.join(tmpdir(), "cig-key-"));
+  try {
+    const a = path.join(dir, "a.png");
+    const b = path.join(dir, "b.png");
+    await writeFile(a, "first");
+    await writeFile(b, "second");
+    const initial = await cacheKey("hello", "16:9", [a, b]);
+    expect(await cacheKey("hello", "16:9", [a, b])).toBe(initial);
+    expect(await cacheKey("hello", "16:9", [b, a])).not.toBe(initial);
+    expect(await cacheKey("hello", "1:1", [a, b])).not.toBe(initial);
+    await writeFile(a, "replaced at the same path");
+    expect(await cacheKey("hello", "16:9", [a, b])).not.toBe(initial);
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
 });
 
 test("lookupCache returns null on miss, path on hit", async () => {

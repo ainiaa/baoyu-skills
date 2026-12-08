@@ -55,6 +55,7 @@ export interface AdapterContext {
   cdp: CdpClient;
   log: Logger;
   outputFormat: "markdown" | "json";
+  enableRemoteMarkdownFallback?: boolean;
   timeoutMs: number;
   interactive: boolean;
   downloadMedia: boolean;

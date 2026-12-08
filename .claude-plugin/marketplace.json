@@ -34,7 +34,8 @@
         "./skills/baoyu-url-to-markdown",
         "./skills/baoyu-wechat-summary",
         "./skills/baoyu-xhs-images",
-        "./skills/baoyu-youtube-transcript"
+        "./skills/baoyu-youtube-transcript",
+        "./skills/wechat-post-editor"
       ]
     }
   ]

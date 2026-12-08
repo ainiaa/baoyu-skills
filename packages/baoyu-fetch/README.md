@@ -13,7 +13,7 @@ extraction.
 - Observe network requests and responses, and fetch bodies when needed
 - Adapter registry that auto-selects a handler from the URL
 - Built-in adapters for `x`, `youtube`, and `hn`
-- Generic fallback: Defuddle first, then Readability + HTML-to-Markdown; when `--format markdown` is requested, it can also fall back to `defuddle.md`
+- Generic fallback: local Defuddle, then Readability + HTML-to-Markdown. Set `--allow-remote-markdown-fallback` to allow `defuddle.md` to receive a public HTTPS page URL for Markdown extraction. URLs with credentials, query strings, or fragments stay local.
 - Print `markdown` / `json` to stdout or save with `--output`
 - Optionally download extracted images or videos and rewrite Markdown links
 - Optional wait modes for login and verification flows
@@ -65,7 +65,9 @@ Options:
   --format <type>       Output format: markdown | json
   --json                Alias for --format json
   --adapter <name>      Force an adapter (for example x / hn / generic)
-  --download-media      Download adapter-reported media into ./imgs and ./videos, then rewrite markdown links
+  --download-media      Download media into ./imgs and ./videos and rewrite Markdown links
+  --allow-remote-markdown-fallback
+                        Explicitly allow defuddle.md fallback for public HTTPS URLs
   --media-dir <dir>     Base directory for downloaded media. Defaults to the output directory
   --debug-dir <dir>     Write debug artifacts (html, document.json, network.json)
   --cdp-url <url>       Reuse an existing Chrome DevTools endpoint

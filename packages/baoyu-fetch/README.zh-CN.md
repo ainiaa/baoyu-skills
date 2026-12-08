@@ -12,7 +12,7 @@
 - 监听网络请求与响应，按需拉取响应体
 - adapter registry，支持按 URL 自动命中站点处理器
 - 内置 `x`、`youtube`、`hn` adapters
-- 通用 fallback：Defuddle 优先，Readability + HTML to Markdown 回退；`--format markdown` 时会再尝试 `defuddle.md` 兜底
+- 通用提取优先使用本地 Defuddle，再使用 Readability + HTML to Markdown。仅当指定 `--allow-remote-markdown-fallback` 时，才允许向 `defuddle.md` 发送公开 HTTPS 页面地址。含凭据、查询参数或片段的链接留在本地。
 - `stdout` 或 `--output` 输出 `markdown` / `json`
 - 可选下载提取出的图片/视频并重写 Markdown 链接
 - 提供登录/验证场景下的交互等待模式
@@ -64,7 +64,9 @@ Options:
   --format <type>       输出格式：markdown | json
   --json                `--format json` 的兼容别名
   --adapter <name>      强制使用指定 adapter（如 x / hn / generic）
-  --download-media      下载 adapter 返回的媒体到 ./imgs 和 ./videos，并重写 markdown 链接
+  --download-media      下载媒体到 ./imgs 和 ./videos，并重写 Markdown 链接
+  --allow-remote-markdown-fallback
+                        显式允许公开 HTTPS 页面使用 defuddle.md 回退
   --media-dir <dir>     指定媒体下载根目录；默认使用输出文件所在目录
   --debug-dir <dir>     导出调试信息（html、document.json、network.json）
   --cdp-url <url>       连接现有 Chrome 调试地址

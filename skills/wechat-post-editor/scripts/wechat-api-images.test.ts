@@ -1,3 +1,4 @@
+import { htmlMetadata } from "./wechat-html-images.ts";
 import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import os from 'node:os';
@@ -112,7 +113,7 @@ test('new API drafts require every body image and gallery material', async t => 
   async function runMarkdown(imagePath: string) {
     await fs.writeFile('render-result.json', JSON.stringify({
       htmlPath: path.join(root, 'rendered.html'), contentImages: [
-        { placeholder: 'WECHATIMGPH_1', localPath: imagePath, originalPath: imagePath },
+        { placeholder: 'WECHATIMGPH_1', localPath: imagePath, originalPath: imagePath, alt: '版本图', style: 'border-radius: 8px' },
       ],
     }));
     await runWechatApi(['post.md', '--cover', 'good.png', '--account', 'fixture']);
@@ -121,6 +122,7 @@ test('new API drafts require every body image and gallery material', async t => 
   assert.equal(drafts.length, 7);
   await runMarkdown('good.png');
   assert.match(drafts.at(-1)!.content, /<img src="https:\/\/mmbiz\.qpic\.cn\/good"/);
+  assert.match(drafts.at(-1)!.content, /alt="版本图" style="border-radius: 8px"/);
   assert.doesNotMatch(drafts.at(-1)!.content, /WECHATIMGPH/);
   material = { media_id: 'use-filename' };
   await fs.writeFile('rendered.html', '<body>WECHATIMGPH_1<img src="extra.png">WECHATIMGPH_10</body>');
@@ -134,4 +136,12 @@ test('new API drafts require every body image and gallery material', async t => 
   assert.deepEqual(drafts.at(-1)!.image_info!.image_list,
     ['good.png', 'extra.png', 'good.png'].map(image_media_id => ({ image_media_id })));
 
+});
+
+
+test("an HTML fallback summary only reads the article fragment", () => {
+  const body = "这才是正文第一段，介绍我们的公众号写作和发布流程。";
+  const html = '<title>文章标题</title><aside><p>这是网页导航公告，与公众号文章内容没有关系。</p></aside><div id="output"><p>' + body + '</p></div>';
+  assert.equal(htmlMetadata(html).fallbackSummary, body);
+  assert.equal(htmlMetadata('<h1>网页横幅</h1><div id="output"><h1>正文标题</h1><p>正文</p></div>').title, '正文标题');
 });

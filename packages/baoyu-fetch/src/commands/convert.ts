@@ -37,6 +37,7 @@ export interface ConvertCommandOptions {
   chromeProfileDir?: string;
   headless: boolean;
   downloadMedia: boolean;
+  enableRemoteMarkdownFallback?: boolean;
   mediaDir?: string;
   waitMode: WaitMode;
   interactionTimeoutMs: number;
@@ -389,6 +390,7 @@ export async function runConvertCommand(options: ConvertCommandOptions): Promise
       cdp: runtime.cdp,
       log: logger,
       outputFormat: options.format,
+      enableRemoteMarkdownFallback: options.enableRemoteMarkdownFallback,
       timeoutMs: options.timeoutMs,
       interactive: runtime.interactive,
       downloadMedia: options.downloadMedia,
@@ -461,6 +463,7 @@ export async function runConvertCommand(options: ConvertCommandOptions): Promise
         cdp: runtime.cdp,
         log: logger,
         outputFormat: options.format,
+        enableRemoteMarkdownFallback: options.enableRemoteMarkdownFallback,
         timeoutMs: options.timeoutMs,
         interactive: runtime.interactive,
         downloadMedia: options.downloadMedia,

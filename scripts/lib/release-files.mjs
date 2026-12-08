@@ -8,7 +8,7 @@ const PACKAGE_DEPENDENCY_SECTIONS = [
   "devDependencies",
 ];
 
-const SKIPPED_DIRS = new Set([".git", ".clawhub", ".clawdhub", "node_modules", "out", "dist", "build"]);
+const SKIPPED_DIRS = new Set([".git", ".clawhub", ".clawdhub", ".baoyu-skills", "node_modules", "out", "dist", "build"]);
 const SKIPPED_FILES = new Set([".DS_Store", "bun.lockb"]);
 const MIME_MAP = {
   ".md": "text/markdown",
@@ -65,6 +65,7 @@ export async function listReleaseFiles(root) {
     for (const entry of entries) {
       if (entry.isDirectory() && SKIPPED_DIRS.has(entry.name)) continue;
       if (entry.isFile() && SKIPPED_FILES.has(entry.name)) continue;
+      if (/^\.env(?:\.|$)/i.test(entry.name) && entry.name !== ".env.example") continue;
 
       const fullPath = path.join(folder, entry.name);
       if (entry.isDirectory()) {
@@ -101,6 +102,7 @@ async function findSkillMarkdown(root) {
 export async function validateSelfContainedRelease(root) {
   const resolvedRoot = path.resolve(root);
   const files = await listReleaseFiles(root);
+  const packedPaths = new Set(files.map(file => path.resolve(resolvedRoot, fromPosixRel(file.relPath))));
   for (const file of files.filter((entry) => path.posix.basename(entry.relPath) === "package.json")) {
     const packageDir = path.resolve(resolvedRoot, fromPosixRel(path.posix.dirname(file.relPath)));
     const packageJson = JSON.parse(file.bytes.toString("utf8"));
@@ -116,9 +118,9 @@ export async function validateSelfContainedRelease(root) {
             `Release target is not self-contained: ${file.relPath} depends on ${name} via ${spec}`,
           );
         }
-        await fs.access(targetDir).catch(() => {
+        if (!packedPaths.has(targetDir) && !packedPaths.has(path.join(targetDir, "package.json"))) {
           throw new Error(`Missing local dependency for release: ${file.relPath} -> ${spec}`);
-        });
+        }
       }
     }
 
@@ -127,11 +129,12 @@ export async function validateSelfContainedRelease(root) {
       if (!isWithinRoot(resolvedRoot, targetPath)) {
         throw new Error(`Release target is not self-contained: ${file.relPath} bin points to ${target}`);
       }
-      await fs.access(targetPath).catch(() => {
+      if (!packedPaths.has(targetPath)) {
         throw new Error(`Missing package bin target for release: ${file.relPath} -> ${target}`);
-      });
+      }
     }
   }
+  return files;
 }
 
 export function mimeType(relPath) {

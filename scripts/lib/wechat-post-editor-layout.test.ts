@@ -14,13 +14,17 @@ test("the maintained editor is the single WeChat posting skill in the fork", asy
     const pluginRoot = new URL(`${plugin.source.replace(/\/$/, "")}/`, root);
     const explicitSkills = (plugin.skills ?? []).map(skill => new URL(`${skill.replace(/\/$/, "")}/`, pluginRoot).href);
     assert.ok(!explicitSkills.includes(legacy.href), `${plugin.name} still lists the old skill`);
-    // Claude Code scans the plugin's default skills directory even with explicit skills.
-    const defaultEditor = new URL("skills/wechat-post-editor/", pluginRoot);
-    if (defaultEditor.href === editor.href || explicitSkills.includes(editor.href)) registrations.push(plugin.name);
+    if (explicitSkills.includes(editor.href)) registrations.push(plugin.name);
   }
   assert.deepEqual(registrations, ["baoyu-skills"]);
 
   const skill = await readFile(new URL("SKILL.md", editor), "utf8");
   assert.equal(/^---\r?\nname: ([^\r\n]+)/.exec(skill)?.[1], "wechat-post-editor");
   await assert.rejects(lstat(new URL("SKILL.md", legacy)), { code: "ENOENT" });
+});
+
+
+test("the repository CI runs the Bun-only baoyu-fetch suite", async () => {
+  const workflow = await readFile(new URL("../../.github/workflows/test.yml", import.meta.url), "utf8");
+  assert.match(workflow, /working-directory: packages\/baoyu-fetch\r?\n\s+run: bun test/);
 });

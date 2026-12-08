@@ -39,12 +39,16 @@ test("listReleaseFiles skips generated paths and returns sorted relative paths",
   await writeFile(path.join(root, "build", "artifact.txt"), "skip");
   await writeFile(path.join(root, ".DS_Store"), "skip");
   await writeFile(path.join(root, "bun.lockb"), "skip");
+  await writeFile(path.join(root, ".env"), "fixture");
+  await writeFile(path.join(root, "nested", ".env.local"), "fixture");
+  await writeFile(path.join(root, ".env.example"), "template");
+  await writeFile(path.join(root, ".baoyu-skills", "reader", "EXTEND.md"), "fixture");
 
   const files = await listReleaseFiles(root);
 
   assert.deepEqual(
     files.map((file) => file.relPath),
-    ["a.txt", "b.txt", "nested/keep.txt"],
+    [".env.example", "a.txt", "b.txt", "nested/keep.txt"],
   );
 });
 
@@ -146,6 +150,19 @@ test("validateSelfContainedRelease rejects missing local file dependencies", asy
     () => validateSelfContainedRelease(root),
     /Missing local dependency for release/,
   );
+});
+
+test("self-contained validation rejects files that exist locally outside the packaged file list", async (t) => {
+  const root = await makeTempDir("baoyu-release-unpacked-");
+  t.after(() => fs.rm(root, { recursive: true, force: true }));
+
+  await writeFile(path.join(root, "dist", "cli.js"), "// local output\n");
+  await writeJson(path.join(root, "dist", "package.json"), { name: "local-output", version: "1.0.0" });
+  await writeJson(path.join(root, "package.json"), { bin: "dist/cli.js" });
+  await assert.rejects(() => validateSelfContainedRelease(root), /Missing package bin target for release/);
+
+  await writeJson(path.join(root, "package.json"), { dependencies: { "local-output": "file:dist" } });
+  await assert.rejects(() => validateSelfContainedRelease(root), /Missing local dependency for release/);
 });
 
 test("validateSelfContainedRelease rejects file dependencies outside the release root", async (t) => {

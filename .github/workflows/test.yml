@@ -43,3 +43,11 @@ jobs:
 
       - name: Run tests
         run: npm test
+
+      - name: Type-check baoyu-fetch
+        working-directory: packages/baoyu-fetch
+        run: npm run check
+
+      - name: Run baoyu-fetch tests
+        working-directory: packages/baoyu-fetch
+        run: bun test

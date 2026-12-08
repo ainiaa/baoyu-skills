@@ -1,4 +1,5 @@
 import { Readability } from "@mozilla/readability";
+import { isIP } from "node:net";
 import { Defuddle } from "defuddle/node";
 import { JSDOM, VirtualConsole } from "jsdom";
 import TurndownService from "turndown";
@@ -494,6 +495,7 @@ function hasMeaningfulMarkdownStructure(markdown: string): boolean {
 }
 
 function shouldTryRemoteMarkdownFallback(
+  url: string,
   markdown: string,
   html: string,
   options: ConvertHtmlToMarkdownOptions,
@@ -502,6 +504,17 @@ function shouldTryRemoteMarkdownFallback(
     return false;
   }
 
+  let target: URL;
+  try {
+    target = new URL(url);
+  } catch {
+    return false;
+  }
+  const host = target.hostname.replace(/\.$/, "");
+  if (target.protocol !== "https:" || target.port || target.username || target.password || target.search || target.hash ||
+      !host.includes(".") || isIP(host) || /\.(?:localhost|local|internal|intranet|test|invalid|onion|lan|corp|home|arpa)$/i.test(host)) {
+    return false;
+  }
   return !isMarkdownUsable(markdown, html) || shouldCompareWithFallback(markdown);
 }
 
@@ -740,7 +753,7 @@ export async function convertHtmlToMarkdown(
     };
   }
 
-  if (!shouldTryRemoteMarkdownFallback(selectedResult.markdown, cleanedHtml, options)) {
+  if (!shouldTryRemoteMarkdownFallback(url, selectedResult.markdown, cleanedHtml, options)) {
     return selectedResult;
   }
 

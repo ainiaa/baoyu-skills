@@ -7,6 +7,12 @@ describe("parseArgs", () => {
     expect(options.format).toBe("markdown");
   });
 
+  test("requires an explicit opt-in for remote Markdown fallback", () => {
+    const input = ["bun", "src/cli.ts", "https://example.com"];
+    expect(parseArgs(input).enableRemoteMarkdownFallback).toBe(false);
+    expect(parseArgs([...input, "--allow-remote-markdown-fallback"]).enableRemoteMarkdownFallback).toBe(true);
+  });
+
   test("parses explicit json output format", () => {
     const options = parseArgs(["bun", "src/cli.ts", "https://example.com", "--format", "json"]);
     expect(options.format).toBe("json");

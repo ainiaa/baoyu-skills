@@ -1,0 +1,20 @@
+/* Project Docs 版本更新。复用 v0.12.0 和 v0.13.1 草稿的青绿标题、正文和提示框。 */
+body { max-width: 720px; margin: 0 auto; padding: 0 18px; background-color: #fff; }
+#output .container { background-color: #fff; color: #334155; font-size: 17px; line-height: 1.85; text-align: left; }
+#output h1, #output h2 { margin: 34px 0 18px; padding-left: 12px; border-left: 4px solid #0d9488; color: #0f172a; font-size: 21px; line-height: 1.5; font-weight: 700; text-align: left; }
+#output h3, #output h4, #output h5, #output h6 { margin: 24px 0 12px; color: #0f172a; font-size: 18px; line-height: 1.55; font-weight: 700; text-align: left; }
+#output p, #output li { margin: 0 0 18px; color: #334155; font-size: 17px; line-height: 1.85; overflow-wrap: anywhere; }
+#output ul, #output ol { margin: 0 0 18px; padding-left: 22px; }
+#output blockquote { margin: 20px 0; padding: 14px 18px; border-left: 3px solid #14b8a6; background-color: #f0fdfa; color: #115e59; }
+#output blockquote p { margin: 0; color: #115e59; }
+#output pre { margin: 18px 0 24px; padding: 16px; border-radius: 8px; background-color: #f1f5f9; color: #334155; font-size: 15px; line-height: 1.85; white-space: pre-wrap; overflow-wrap: anywhere; word-break: break-all; }
+#output pre code { color: inherit; font-family: Menlo, monospace; font-size: 15px; white-space: pre-wrap; overflow-wrap: anywhere; }
+#output code { font-size: 15px; overflow-wrap: anywhere; }
+#output figure { margin: 22px 0 24px; }
+#output img { display: block; box-sizing: border-box; width: 100%; max-width: 100%; height: auto; margin: 0 auto 14px; border: 1px solid #e2e8f0; border-radius: 8px; }
+#output figcaption { color: #475569; font-size: 14px; line-height: 1.7; text-align: center; overflow-wrap: anywhere; }
+#output a { color: #0d9488; overflow-wrap: anywhere; word-break: break-word; }
+#output hr { margin: 24px 0; border: 0; border-top: 1px solid #e2e8f0; }
+#output table { width: 100%; table-layout: fixed; border-collapse: collapse; }
+#output th, #output td { border: 1px solid #e2e8f0; padding: 6px; font-size: 14px; line-height: 1.6; overflow-wrap: anywhere; }
+#output th { background-color: #f0fdfa; color: #115e59; }

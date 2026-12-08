@@ -1,5 +1,9 @@
-import { parseFrontmatter, replaceMarkdownImagesWithPlaceholders } from './wechat-markdown.ts';
+import { parseFrontmatter, removeDuplicateArticleTitle, replaceMarkdownImagesWithPlaceholders } from './wechat-markdown.ts';
+import { serializeArticleFrontmatter } from './wechat-yaml.ts';
 import { openEgoPreview, parseEgoSpaceId, renderMermaidInEgo } from './wechat-ego-artifacts.ts';
+import { browserOptionValue, loadWechatExtendConfig } from './wechat-extend-config.ts';
+import { loadSeriesStyle, renderSeriesHtml } from './wechat-series-style.ts';
+import { articleHtmlBody, type ArticleImage } from './wechat-html-images.ts';
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -9,41 +13,41 @@ import {
   cleanSummaryText,
   extractSummaryFromBody,
   extractTitleFromMarkdown,
-  preprocessMermaidInMarkdown,
-  renderMarkdownDocument,
-  resolveColorToken,
-  resolveContentImages,
-  serializeFrontmatter,
   stripWrappingQuotes,
-} from "baoyu-md";
-
-interface ImageInfo {
-  placeholder: string;
-  localPath: string;
-  originalPath: string;
-  alt?: string;
-}
+} from "baoyu-md/src/content.ts";
+import { renderMarkdownDocument, resolveColorToken } from "baoyu-md/src/document.ts";
+import { resolveContentImages } from "baoyu-md/src/images.ts";
+import { preprocessMermaidInMarkdown } from "baoyu-md/src/mermaid-preprocess.ts";
 
 interface ParsedResult {
   title: string;
   author: string;
   summary: string;
   htmlPath: string;
-  contentImages: ImageInfo[];
+  contentImages: ArticleImage[];
+  series?: string;
 }
 
 export async function convertMarkdown(
   markdownPath: string,
-  options?: { title?: string; theme?: string; color?: string; citeStatus?: boolean; renderMermaidWithChrome?: boolean; egoSpaceId?: number },
+  options?: { title?: string; series?: string; theme?: string; color?: string; citeStatus?: boolean; renderMermaidWithChrome?: boolean; egoSpaceId?: number },
 ): Promise<ParsedResult> {
   const baseDir = path.dirname(markdownPath);
   const content = fs.readFileSync(markdownPath, "utf-8");
   const citeStatus = options?.citeStatus ?? true;
 
   const { frontmatter, body } = parseFrontmatter(content);
+  const series = loadSeriesStyle(options?.series, frontmatter.series);
+  if (series && (options?.theme !== undefined || options?.color !== undefined)) {
+    throw new Error('A series template cannot be combined with --theme or --color');
+  }
+  const preferences = series ? {} : loadWechatExtendConfig();
+  const theme = options?.theme ?? preferences.default_theme ?? 'default';
+  const primaryColor = resolveColorToken(options?.color ?? preferences.default_color);
 
+  const frontmatterTitle = stripWrappingQuotes(frontmatter.title ?? "");
   let title = stripWrappingQuotes(options?.title ?? "")
-    || stripWrappingQuotes(frontmatter.title ?? "")
+    || frontmatterTitle
     || extractTitleFromMarkdown(body);
   if (!title) {
     title = path.basename(markdownPath, path.extname(markdownPath));
@@ -58,7 +62,8 @@ export async function convertMarkdown(
   }
 
   let chromeRenderer: typeof import("baoyu-chrome-cdp/mermaid") | undefined;
-  const { markdown: mermaidProcessedBody, images: mermaidImages } = await preprocessMermaidInMarkdown(body, {
+  const articleBody = removeDuplicateArticleTitle(body, [title, frontmatterTitle]);
+  const { markdown: mermaidProcessedBody, images: mermaidImages } = await preprocessMermaidInMarkdown(articleBody, {
     baseDir,
     renderFn: async (code, outputPath, renderOptions) => {
       if (!options?.renderMermaidWithChrome) {
@@ -85,32 +90,35 @@ export async function convertMarkdown(
     mermaidProcessedBody,
     "WECHATIMGPH_",
   );
-  const rewrittenMarkdown = `${serializeFrontmatter(frontmatter)}${rewrittenBody}`;
+  const rewrittenMarkdown = `${serializeArticleFrontmatter({ ...frontmatter, title })}${rewrittenBody}`;
 
   const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), "wechat-article-images-"));
   const htmlPath = path.join(tempDir, "temp-article.html");
 
   console.error(
-    `[md-to-wechat] Rendering markdown with theme: ${options?.theme ?? "default"}${options?.color ? `, color: ${options.color}` : ""}, citeStatus: ${citeStatus}`,
+    `[md-to-wechat] Rendering Markdown with ${series ? `series: ${series.name}` : `theme: ${theme}`}`,
   );
 
-  const { html } = await renderMarkdownDocument(rewrittenMarkdown, {
+  const rendered = await renderMarkdownDocument(rewrittenMarkdown, {
     citeStatus,
-    defaultTitle: title,
-    keepTitle: false,
-    primaryColor: resolveColorToken(options?.color),
-    theme: options?.theme,
+    keepTitle: true,
+    primaryColor,
+    theme,
+    ...(series ? { codeTheme: 'github', countStatus: false, isMacCodeBlock: false, isShowLineNumber: false, legend: 'alt' } : {}),
   });
-  fs.writeFileSync(htmlPath, html, "utf-8");
-
   const contentImages = await resolveContentImages(images, baseDir, tempDir, "md-to-wechat");
+  const output = series
+    ? await renderSeriesHtml(rendered.meta, series.css, rendered.contentHtml, contentImages)
+    : { html: rendered.html, images: contentImages };
+  fs.writeFileSync(htmlPath, output.html, "utf-8");
 
   return {
     title,
     author,
     summary,
     htmlPath,
-    contentImages,
+    contentImages: output.images,
+    series: series?.name,
   };
 }
 
@@ -122,6 +130,7 @@ Usage:
 
 Options:
   --title <title>     Override title
+  --series <name>     Use the named series CSS from frontmatter or the Skill's template directories
   --theme <name>      Theme name (default, grace, simple, modern)
   --color <name|hex>  Primary color (blue, green, vermilion, etc. or hex)
   --no-cite           Disable bottom citations for ordinary external links
@@ -160,21 +169,37 @@ async function main(): Promise<void> {
 
   let markdownPath: string | undefined;
   let title: string | undefined;
+  let series: string | undefined;
   let theme: string | undefined;
   let color: string | undefined;
   let citeStatus = true;
   let renderMermaidWithChrome = false;
   let egoSpaceId: number | undefined;
   let preview = false;
+  let positionalOnly = false;
 
   for (let i = 0; i < args.length; i++) {
     const arg = args[i]!;
-    if (arg === "--title" && args[i + 1]) {
-      title = args[++i];
-    } else if (arg === "--theme" && args[i + 1]) {
-      theme = args[++i];
-    } else if (arg === "--color" && args[i + 1]) {
-      color = args[++i];
+    if (!positionalOnly && arg === '--') {
+      positionalOnly = true;
+      continue;
+    }
+    if (positionalOnly || !arg.startsWith('-')) {
+      if (markdownPath !== undefined) throw new Error('Expected one Markdown input file');
+      markdownPath = arg;
+      continue;
+    }
+    const value = () => browserOptionValue(arg, args[++i]);
+    if (arg === "--title") {
+      title = value();
+    } else if (arg === "--series" || arg.startsWith("--series=")) {
+      const name = arg === "--series" ? value() : browserOptionValue("--series", arg.slice("--series=".length));
+      if (series !== undefined && series !== name) throw new Error("Conflicting --series values");
+      series = name;
+    } else if (arg === "--theme") {
+      theme = value();
+    } else if (arg === "--color") {
+      color = value();
     } else if (arg === "--cite") {
       citeStatus = true;
     } else if (arg === "--no-cite") {
@@ -185,8 +210,8 @@ async function main(): Promise<void> {
       egoSpaceId = parseEgoSpaceId(args[++i]);
     } else if (arg === "--preview") {
       preview = true;
-    } else if (!arg.startsWith("-")) {
-      markdownPath = arg;
+    } else {
+      throw new Error("Unknown option: " + arg);
     }
   }
 
@@ -201,8 +226,13 @@ async function main(): Promise<void> {
   }
 
   if (preview && !egoSpaceId) throw new Error('--preview requires --ego-space <id>');
-  const result = await convertMarkdown(markdownPath, { title, theme, color, citeStatus, renderMermaidWithChrome, egoSpaceId });
-  const layout = preview ? await openEgoPreview(egoSpaceId, result.htmlPath, result.contentImages, markdownPath) : undefined;
+  const result = await convertMarkdown(markdownPath, { title, series, theme, color, citeStatus, renderMermaidWithChrome, egoSpaceId });
+  const layout = preview ? await openEgoPreview(egoSpaceId, {
+    bodyHtml: articleHtmlBody(fs.readFileSync(result.htmlPath, 'utf8')).trim(),
+    title: result.title,
+    images: result.contentImages,
+    sourcePath: markdownPath,
+  }) : undefined;
   console.log(JSON.stringify({ ...result, preview: layout }, null, 2));
 }
 
