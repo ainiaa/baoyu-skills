@@ -132,3 +132,17 @@ test('every article input uses the same default writing and layout checklist', (
   const completion = skill.split('### Step 5: Completion Report')[1]?.split('## Feature Comparison')[0] ?? '';
   assert.match(completion, /report the status of each applicable checklist item/i);
 });
+
+test('preview-only requests stop locally and every article write route uses the review checklist', () => {
+  const read = (file: string) => fs.readFileSync(new URL(`../${file}`, import.meta.url), 'utf8');
+  const quality = read('references/article-quality.md');
+  const skill = read('SKILL.md');
+  const ego = read('references/ego-posting.md');
+  const existing = read('references/article-posting.md');
+  assert.match(quality, /For a preview-only request, stop at the rendered local artifact\.[^\n]*post-save checks as inapplicable/i);
+  assert.match(ego, /article-quality\.md#article-review-checklist[^\n]*before opening the article composer/i);
+  assert.match(ego, /For a preview-only request, finish with the local artifact in Ego/i);
+  assert.match(skill, /for either API route[^\n]*default layout review[^\n]*--dry-run --preview --ego-space/i);
+  assert.match(existing, /#article-review-checklist[^\n]*including for partial edits/i);
+  assert.match(existing.split('### Fixed-egress API for eligible existing drafts')[1] ?? '', /#article-review-checklist[^\n]*before adding `--submit`/i);
+});

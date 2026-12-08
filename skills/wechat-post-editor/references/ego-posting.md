@@ -4,10 +4,10 @@ Run `ego-browser skill` and use the installed guide to open or resume the Ego Ta
 
 ## Article
 
-1. Resolve title, author, summary, source URL, cover and article declarations using [the Skill](../SKILL.md#step-3-resolve-themecolor-and-validate-metadata). For Markdown or plain text, run the converter and read its JSON with the HTML path, selected series if present, and ordered local image placeholders. Use the same rendition for the layout preview and editor paste. Pass the current Ego space ID for uncached Mermaid diagrams. For an HTML input, keep the requested formatting and resolve local image paths relative to the input file. Convert SVG body images to PNG or JPEG before uploading.
+1. Start the [article review checklist](article-quality.md#article-review-checklist) before opening the article composer. Resolve title, author, summary, source URL, cover and article declarations using [the Skill](../SKILL.md#step-3-resolve-themecolor-and-validate-metadata). For Markdown or plain text, run the converter and read its JSON with the HTML path, selected series if present, and ordered local image placeholders. Use the same rendition for the layout preview and editor paste. Pass the current Ego space ID for uncached Mermaid diagrams. For an HTML input, keep the requested formatting and resolve local image paths relative to the input file. Convert SVG body images to PNG or JPEG before uploading.
 
    ```sh
-   ${BUN_X} {baseDir}/scripts/md-to-wechat.ts /absolute/article.md --ego-space "$WECHAT_EGO_SPACE"
+   ${BUN_X} {baseDir}/scripts/md-to-wechat.ts /absolute/article.md --ego-space "$WECHAT_EGO_SPACE" --preview
    ```
 
 2. Confirm the visible nickname matches the selected account before opening the article composer. Use the latest Ego page snapshot to identify the editor, title and other controls. Handle an editor opened in a new tab using the popup receipt or the managed page list in the same TaskSpace.
@@ -24,14 +24,14 @@ Set `WECHAT_EGO_SPACE` to the active TaskSpace ID printed by Ego. Review the com
 
 ```sh
 ${BUN_X} {baseDir}/scripts/md-to-wechat.ts /absolute/article.md --preview --ego-space "$WECHAT_EGO_SPACE"
-${BUN_X} {baseDir}/scripts/wechat-api.ts /absolute/article.md --dry-run --preview --ego-space "$WECHAT_EGO_SPACE"
+${BUN_X} {baseDir}/scripts/wechat-api.ts /absolute/article.html --dry-run --preview --ego-space "$WECHAT_EGO_SPACE"
 ```
 
 The JSON reports the Ego page label. Inspect that page using Ego. Mermaid render pages are temporary and the layout preview stays available. A dry run without `--preview` still returns JSON; it uses a temporary Ego page only if the Markdown contains an uncached diagram. To repair a failed Ego operation, resume the same TaskSpace and retry after checking its state.
 
 ## Save and verify
 
-- For an article preview before the first write, use the rendered local artifact in Ego. Confirm the expected article and settings, then follow [the new-draft check](article-quality.md#check-a-new-draft) to reopen the saved article from 「草稿箱」 by ID and compare its actual WeChat preview. Keep the editor available for review.
+- For a preview-only request, finish with the local artifact in Ego and report the applicable checklist results. For an authorized article save, confirm the expected article and settings, then follow [the new-draft check](article-quality.md#check-a-new-draft) to reopen the saved article from 「草稿箱」 by ID and compare its actual WeChat preview. Keep the editor available for review.
 - For a 贴图 draft, click the verified draft-save control once. Use the save result and draft ID to reopen it in Ego and check the text, image order and settings. Save requests end in the draft box.
 - A save timeout or missing draft ID means the result is unknown. Inspect the same account's draft box before another write. Continue the same draft if it exists.
 - If Ego cannot finish, preserve the current editor and use the [method rules](../SKILL.md#step-2-select-publishing-method-and-configure). For edits to existing drafts, keep the original snapshot and follow [the update verification steps](article-quality.md#check-what-was-actually-saved).

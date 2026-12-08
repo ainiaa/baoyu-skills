@@ -107,6 +107,26 @@ test('API preview opens only when requested and never permits preview mode to su
   assert.equal(fs.readFileSync(trace, 'utf8'), 'newPage\npreview\n');
 });
 
+test('article previews can render with the account declaration defaults that block API saves', t => {
+  const { root, run, trace } = fixture(t);
+  fs.writeFileSync(path.join(root, '.baoyu-skills', 'wechat-post-editor', 'EXTEND.md'),
+    'default_publish_method: ego\ndefault_original: true\ndefault_content_source: 个人观点，仅供参考\n');
+  fs.writeFileSync(path.join(root, 'post.html'), '<title>Fixture</title><p>Body</p>');
+  for (const route of ['--direct', '--remote']) {
+    for (const args of [[], ['--dry-run']]) {
+      const blocked = run('wechat-api.ts', ['post.html', route, ...args]);
+      assert.equal(blocked.status, 1);
+      assert.match(blocked.stderr, /require browser article mode/);
+      assert.equal(fs.existsSync(trace), false);
+    }
+    const preview = run('wechat-api.ts', ['post.html', route, '--ego-space', '7', '--dry-run', '--preview']);
+    assert.equal(preview.status, 0, preview.stderr);
+    assert.equal(JSON.parse(preview.stdout).preview.pageLabel, 'p2');
+    assert.equal(fs.readFileSync(trace, 'utf8'), 'newPage\npreview\n');
+    fs.unlinkSync(trace);
+  }
+});
+
 test('API Markdown preview forwards the active Ego space to Mermaid and then opens one layout tab', t => {
   const { root, run, trace } = fixture(t);
   fs.writeFileSync(path.join(root, 'post.md'), '# Diagram\n\n```mermaid\ngraph TD\nA --> B\n```\n');

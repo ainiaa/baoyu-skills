@@ -65,7 +65,7 @@ HTML image paths resolve relative to the input file. Browser article mode upload
 
 ## Update part of an existing draft
 
-1. Run `ego-browser skill` and resume the authorized Ego space. Start with [the executable existing-article checks](article-quality.md#existing-article-checks-in-ego) and follow [confirmation and saved-draft verification](article-quality.md#check-what-was-actually-saved), including for partial edits. Confirm the original draft and final version before editing. Report any required setting that cannot be established from the editor or matched read-only evidence.
+1. Run `ego-browser skill` and resume the authorized Ego space. Follow the [article review checklist](article-quality.md#article-review-checklist), including for partial edits. Run [the executable existing-article checks](article-quality.md#existing-article-checks-in-ego) and follow [confirmation and saved-draft verification](article-quality.md#check-what-was-actually-saved). Confirm the original draft and final version before editing. Report any required setting that cannot be established from the editor or matched read-only evidence.
 2. For a partial body edit, locate the exact old text or contiguous footer once. Select the smallest range, check the selected text, then edit through the keyboard or native editor controls. Edit a footer in place and keep retained link nodes with their original targets. If the range is ambiguous or the editor strips a retained link, inspect the same draft against the backup before continuing. For a full revision, use the confirmed article. Apply and verify the resolved settings before saving either type of edit.
 3. Compare the entire prepared body with the confirmed result before saving. Save once, reopen the same draft from 「草稿箱」 and inspect the full WeChat preview in Ego at the required widths. Include the sections outside the edit, even for a one-line correction. This remains the completion check if the user explicitly chose an alternate write method.
 
@@ -115,7 +115,7 @@ Confirm it actually represents the setting before supplying it for a write.
 bun scripts/wechat-existing-draft-cli.ts --ego /absolute/ego-draft.json
 ```
 
-For a routine append, use Ego's editor and follow the [existing-article checks](article-quality.md#check-what-was-actually-saved). The experimental script writes only an appended link block and preserves existing settings. Use its submit mode only when the user has requested that path, the original and final versions are confirmed, the declarations match the intended selections, and all eight setting selectors have been verified:
+For a routine append, use Ego's editor and follow the [existing-article checks](article-quality.md#check-what-was-actually-saved). Use the [article review checklist](article-quality.md#article-review-checklist) for the complete expected article, including when using the experimental script. The experimental script writes only an appended link block and preserves existing settings. Use its submit mode only when the user has requested that path, the original and final versions are confirmed, the declarations match the intended selections, and all eight setting selectors have been verified:
 
 ```sh
 WECHAT_DRAFT_BACKUP=/private/new-ego-snapshot.json bun scripts/wechat-existing-draft-cli.ts \
@@ -208,7 +208,7 @@ settings, and a previous live update dropped them. Account defaults that
 require any of the three also block submission. If any setting is unknown or
 must be preserved, use the editor path.
 
-To submit, add `--submit --without-editor-declarations --backup /absolute/new-draft-snapshot.json`.
+Review the complete expected article with the [article review checklist](article-quality.md#article-review-checklist) before adding `--submit`. To submit, add `--submit --without-editor-declarations --backup /absolute/new-draft-snapshot.json`.
 The command saves a private copy of the full response, checks for edits on a
 second read, updates the selected article once, and checks the saved content
 and settings together with the other articles in the group. WeChat does not

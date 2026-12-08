@@ -207,7 +207,7 @@ Markdown preparation and both API routes reuse cached Mermaid images. Pass `--eg
 ${BUN_X} {baseDir}/scripts/wechat-api.ts <file> --direct --theme <theme> [--ego-space <id>] [--color <color>] [--title <title>] [--summary <summary>] [--author <author>] [--cover <cover_path>] [--source-url <url>] [--no-cite]
 ```
 
-Use `--direct` when selecting the direct API. `--dry-run` shows the resolved API route before any draft write. Add `--preview --ego-space <id>` when layout needs a visual review. Pass `--theme` (even `default`) and pass `--color` when set by the user or EXTEND.md.
+Use `--direct` when selecting the direct API. `--dry-run` shows the resolved API route before any draft write. For either API route, inspect the full prepared article for the default layout review. Use `--dry-run --preview --ego-space <id>` to render the local article in Ego with the same article and style options as the planned write. API submission checks declaration eligibility independently. Pass `--theme` (even `default`) and pass `--color` when set by the user or EXTEND.md.
 
 **Remote API method** (same script, adds `--remote`):
 

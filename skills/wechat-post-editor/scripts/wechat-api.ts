@@ -813,7 +813,9 @@ export async function runWechatApi(argv: string[], deps = existingDraftDependenc
   if (args.articleType === 'newspic' && (args.series !== undefined || declarationMetadata.series !== undefined)) {
     throw new Error('Series templates require a Markdown article (--type news)');
   }
-  assertApiDeclarationsSupported(resolveDeclarations(args, declarationMetadata, resolved));
+  const declarations = resolveDeclarations(args, declarationMetadata, resolved);
+  // An article layout preview exits from the dry-run branch before any API access.
+  if (!(args.dryRun && args.preview && args.articleType === 'news')) assertApiDeclarationsSupported(declarations);
 
   if (args.articleType === 'newspic' && (args.cover || ['coverImage','featureImage','cover_image','cover','image'].some(key => declarationMetadata[key]))) {
     throw new Error('newspic cannot apply a separate cover. Use the intended image first in the gallery.');
